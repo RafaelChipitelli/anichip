@@ -1,0 +1,17 @@
+{
+  "name": "anichip",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Private web player to watch anime from the phone, using the same provider as ani-cli.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "lan": "node server.mjs --lan"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "hls.js": "^1.7.5"
+  }
+}

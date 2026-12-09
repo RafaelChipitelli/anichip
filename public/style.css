@@ -1,0 +1,125 @@
+:root {
+  color-scheme: dark;
+  --bg: #111318;
+  --panel: #1b1e25;
+  --line: #2b2f39;
+  --text: #e8e9ec;
+  --muted: #9aa0ad;
+  --accent: #7aa2ff;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand { color: var(--text); font-weight: 700; text-decoration: none; }
+
+main { max-width: 720px; margin: 0 auto; padding: 16px; }
+
+h1 { font-size: 1.2rem; margin: 0 0 12px; }
+h2 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 24px 0 8px; }
+
+form { display: flex; gap: 8px; }
+
+input[type="search"] {
+  flex: 1;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 16px; /* 16px keeps iOS from zooming in on focus */
+}
+
+button, .button {
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button.primary { background: var(--accent); border-color: var(--accent); color: #0b1020; font-weight: 600; }
+button:disabled { opacity: 0.4; cursor: default; }
+
+ul.list { list-style: none; margin: 0; padding: 0; }
+
+ul.list a {
+  display: block;
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  text-decoration: none;
+}
+
+ul.list small { display: block; color: var(--muted); }
+
+.episodes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  gap: 8px;
+}
+
+.episodes a {
+  display: grid;
+  place-items: center;
+  height: 48px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.episodes a.last { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+
+.player { position: relative; margin: -16px -16px 12px; background: #000; }
+
+video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+
+.player:fullscreen { display: flex; align-items: center; }
+.player:fullscreen video { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; }
+
+/* Look like mpv: plain white text with a dark outline, no box. */
+video::cue {
+  background: transparent;
+  color: #fff;
+  text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000, 0 0 4px #000;
+}
+
+/* Subtitle overlay for browsers that ignore the cue alignment (see app.js). */
+.subs { position: absolute; pointer-events: none; }
+
+.subs .lines {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  text-align: center;
+  white-space: pre-line; /* keep the line breaks written in the cue */
+  line-height: 1.2;
+  color: #fff;
+  text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000, 0 0 4px #000;
+}
+
+button.wide { width: 100%; margin-bottom: 8px; }
+
+.nav { display: flex; gap: 8px; justify-content: space-between; }
+.nav > * { flex: 1; text-align: center; }
+
+.status { color: var(--muted); padding: 12px 0; }
+.error { color: #ff8a8a; }
