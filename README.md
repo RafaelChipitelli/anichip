@@ -1,28 +1,40 @@
 # anichip
 
-Private web player for watching anime on the phone. It searches the same provider that
-[ani-cli](https://github.com/pystardust/ani-cli) uses, lists the episodes of a show and plays
-them in the browser with English subtitles. It is meant for one person: keep the login link
-private and never expose the server to the internet without real access control.
+An anime player for Windows: pick a show, press play, and it remembers where you stopped. Episodes open
+in mpv; the same server can also play them in a phone's browser.
 
-## Run
+**Just want to use it?** [Download the installer](https://github.com/RafaelChipitelli/anichip-releases/releases/latest),
+open it and you are done. That page also explains how to use the app. The rest of this one is about the code.
 
-Requires Node 20 or newer.
+## Run from the code
+
+You need [Node](https://nodejs.org) 20 or newer, and [mpv](https://mpv.io) on the PATH (`scoop install mpv`).
 
 ```sh
 npm install
-npm start              # http://127.0.0.1:8787, this computer only
+powershell -ExecutionPolicy Bypass -File shortcut.ps1   # puts an icon on the desktop
+```
+
+The icon runs `open.mjs`, which starts the server in the background when needed and opens the app in its
+own window, with no terminal. The server keeps running after the window closes, and writes to
+`.data/server.log`. After changing a `.mjs` file, restart it; for `public/`, opening the window again is enough.
+
+To run the server in a terminal instead:
+
+```sh
+npm start                   # http://127.0.0.1:8787, this computer only
 node server.mjs --verbose   # same, logging one line per request (no query strings)
 ```
 
-On start the server prints a login link with the secret key. Open it once on each device: it
-sets a session cookie valid for a year. The key lives in `.data/secret` (gitignored); delete
-that file and restart to rotate it, which logs every device out.
+The computer itself needs no login. Other devices do: on start the server prints a login link with the
+secret key. Open it once on each device: it sets a session cookie valid for a year. Keep the link private,
+and never expose the server to the internet without real access control. The key lives in `.data/secret`
+(gitignored); delete that file and restart to rotate it, which logs every device out.
 
-On Windows, `powershell -ExecutionPolicy Bypass -File shortcut.ps1` puts an icon on the desktop.
-It runs `open.mjs`, which starts the server in the background when needed and opens the app in its
-own window, with no terminal. The computer itself needs no login link; other devices do. The
-server keeps running after the window closes, and writes to `.data/server.log`.
+## Publish a new version
+
+1. Raise `version` in `package.json`.
+2. Run `installer/publish.ps1`. Installed copies offer the update the next time they open.
 
 ## Installer
 
@@ -56,7 +68,7 @@ terminal), and Safari in HTTPS-Only mode refuses it.
 ## How it works
 
 - `provider.mjs` scrapes search results, episode lists and stream sources. It is a port of the
-  `hianime_*` functions of ani-cli 5.1.7. When the site changes and this breaks, update ani-cli
+  `hianime_*` functions of [ani-cli](https://github.com/pystardust/ani-cli) 5.1.7. When the site changes and this breaks, update ani-cli
   and diff those functions.
 - `server.mjs` serves the UI and a JSON API, and proxies everything the player loads. The
   playlist host only answers with the embed site as `Referer`, and the segment CDN rejects any
@@ -78,6 +90,8 @@ terminal), and Safari in HTTPS-Only mode refuses it.
   unmarks the ones after it.
 - A show's page gets the picture and title of each episode from ani.zip, and "More like this" from
   AniList's recommendations (or, before a show is out, the popular ones of its genres).
+- The top of the home takes turns between the last three shows being watched, or the five most popular
+  ones when there are none. Its art is the promotional kind, from the page TheTVDB has for the series.
 - What AniList and ani.zip answer is saved in `.data/cache.json` (`cache.mjs`): pages show the saved
   answer at once and a newer one is fetched behind it. The server also fetches the tabs' lists
   before they are opened, because AniList takes only 30 requests a minute.

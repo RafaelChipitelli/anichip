@@ -2,7 +2,7 @@
   "name": "anichip",
   "version": "0.3.0",
   "private": true,
-  "description": "Private web player to watch anime from the phone, using the same provider as ani-cli.",
+  "description": "Anime player for Windows that remembers where you stopped.",
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
