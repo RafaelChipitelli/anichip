@@ -1,10 +1,10 @@
 // What other sites answered, saved in .data/cache.json. A page shows the saved answer at once
 // and a newer one is fetched behind it ("stale-while-revalidate"), so their limits rarely show.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { DATA } from "./paths.mjs";
 
-const FILE = join(dirname(fileURLToPath(import.meta.url)), ".data", "cache.json");
+const FILE = join(DATA, "cache.json");
 const DAY = 24 * 60 * 60 * 1000;
 export const REFRESH = 30 * 60 * 1000; // airing shows change during the day
 

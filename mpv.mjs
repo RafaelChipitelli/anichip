@@ -3,11 +3,11 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { DATA, MPV } from "./paths.mjs";
 import { fetchText, source } from "./provider.mjs";
 
-const FILE = join(dirname(fileURLToPath(import.meta.url)), ".data", "progress.json");
+const FILE = join(DATA, "progress.json");
 const DONE_AT = 0.8; // an episode counts as watched from this part of it on
 const SAVE_EVERY = 5000;
 
@@ -76,8 +76,7 @@ export async function play(id, title, ep, epId) {
   const saved = progress[id]?.eps[ep];
   const start = saved && !saved.done ? saved.time : 0;
   const path = `\\\\.\\pipe\\anichip-${process.pid}-${++count}`;
-  // mpv.exe by name: plain "mpv" may pick mpv.com, which opens a terminal window next to the video.
-  const child = spawn("mpv.exe", [
+  const child = spawn(MPV, [
     `--input-ipc-server=${path}`,
     `--referrer=${referer}`,
     ...(audio ? [`--audio-file=${audio}`] : []),

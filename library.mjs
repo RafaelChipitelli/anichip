@@ -2,14 +2,15 @@
 // MyAnimeList and the ani-cli history.
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { REFRESH, keep, put } from "./cache.mjs";
 import { persist, progress } from "./mpv.mjs";
+import { DATA } from "./paths.mjs";
 import { episodes, malId, search } from "./provider.mjs";
 
-const CONFIG = join(dirname(fileURLToPath(import.meta.url)), ".data", "config.json");
+const CONFIG = join(DATA, "config.json");
 const HISTORY = join(homedir(), ".local", "state", "ani-cli", "ani-hsts");
+export const canImport = () => existsSync(CONFIG) || existsSync(HISTORY);
 const WATCHING = 1; // MyAnimeList status codes
 const COMPLETED = 2;
 const DROPPED = 4;

@@ -7,29 +7,24 @@
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
-import { dirname, extname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { allTags, browse, extras, importOptions, importShows, latest, library, mark, searchShows, show, warm } from "./library.mjs";
+import { extname, join } from "node:path";
+import { allTags, browse, canImport, extras, importOptions, importShows, latest, library, mark, searchShows, show, warm } from "./library.mjs";
 import { play, progress } from "./mpv.mjs";
+import { DATA, ROOT } from "./paths.mjs";
 import { UA, episodes, fetchText, source } from "./provider.mjs";
 
-const ROOT = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
 // Local only by default; `--lan` opens it to the other devices on the network.
 const HOST = process.env.HOST ?? (process.argv.includes("--lan") ? "0.0.0.0" : "127.0.0.1");
-const DATA_DIR = join(ROOT, ".data");
-const SECRET_FILE = join(DATA_DIR, "secret");
+const SECRET_FILE = join(DATA, "secret");
 const COOKIE = "ani_session";
 const ONE_YEAR = 60 * 60 * 24 * 365;
 
 // The secret is both the login key and the HMAC key for session and media tokens.
 function loadSecret() {
-  if (!existsSync(SECRET_FILE)) {
-    mkdirSync(DATA_DIR, { recursive: true });
-    writeFileSync(SECRET_FILE, randomBytes(24).toString("hex"));
-  }
+  if (!existsSync(SECRET_FILE)) writeFileSync(SECRET_FILE, randomBytes(24).toString("hex"));
   return readFileSync(SECRET_FILE, "utf8").trim();
 }
 const SECRET = loadSecret();
@@ -196,7 +191,7 @@ async function handle(req, res) {
     await mark({ id, title, ep, done: done === "true" });
     return json(res, {});
   }
-  if (path === "/api/library") return json(res, { mpv: isThisComputer(req), shows: isThisComputer(req) ? await library() : {} });
+  if (path === "/api/library") return json(res, { mpv: isThisComputer(req), canImport: canImport(), shows: isThisComputer(req) ? await library() : {} });
   if (path === "/api/import" && isThisComputer(req)) {
     if (req.method !== "POST") return json(res, await importOptions());
     let body = "";

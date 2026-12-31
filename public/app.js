@@ -481,7 +481,7 @@ const watchedState = (shows) => JSON.stringify(Object.entries(shows).map(([id, s
 
 async function renderHome() {
   const here = location.hash;
-  const { mpv, shows } = await api("/api/library");
+  const { mpv, canImport, shows } = await api("/api/library");
   if (location.hash !== here) return;
   drawnState = watchedState(shows);
   view.className = "full";
@@ -506,7 +506,7 @@ async function renderHome() {
         first ? el("div", { className: "cards" }, ...rest.map(showCard)) : el("p", { className: "status", textContent: "Nothing to continue. Search for a show to start." })));
     }
     // Importing is only useful before there is a list, so nothing else links to it.
-    if (!Object.keys(shows).length) top.push(el("section", {}, el("a", { href: "#/import", className: "more", textContent: "Import from MyAnimeList and ani-cli" })));
+    if (canImport && !Object.keys(shows).length) top.push(el("section", {}, el("a", { href: "#/import", className: "more", textContent: "Import from MyAnimeList and ani-cli" })));
     view.replaceChildren(...top, recent);
   } else {
     // The phone plays in the browser and keeps its own history.

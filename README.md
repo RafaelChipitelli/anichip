@@ -24,6 +24,14 @@ It runs `open.mjs`, which starts the server in the background when needed and op
 own window, with no terminal. The computer itself needs no login link; other devices do. The
 server keeps running after the window closes, and writes to `.data/server.log`.
 
+## Installer
+
+`installer/build.ps1` makes `dist/anichip-setup.exe`: anichip, Node and mpv in one file, for a Windows
+computer that has none of them. It needs `scoop install mpv inno-setup` and `npm install`. The
+installed app keeps its data in `%LOCALAPPDATA%\anichip`, which updating or removing it leaves alone.
+The file is not signed, so Windows warns before running it. `paths.mjs` tells an installed app from a
+checkout.
+
 ## Reaching it from the phone
 
 [Tailscale](https://tailscale.com) puts the phone and the computer on a private network and
