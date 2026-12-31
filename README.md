@@ -53,6 +53,7 @@ When there is a new version, **New update available** shows up at the top of the
 
 ## If something goes wrong
 
+- **Windows blocks a file and there is no "Run anyway".** That is Smart App Control, which some Windows 11 computers have on. It can block programs without a paid signing certificate, such as this installer or its uninstaller, and it has no exception for a single app. You can still [run anichip from the code](#run-from-the-code).
 - **An episode does not open.** Wait a minute and try again, since the video site may be down. If it keeps happening, check for an update.
 - **An episode is missing.** New ones can take a few hours to appear after they air.
 - **There is no "New update available".** Close the app and open it again. You can also download the installer from this page and run it over the version you have.
