@@ -60,6 +60,12 @@ nav a.on { color: var(--text); font-weight: 600; }
 header form { position: relative; flex: 0 1 360px; margin-left: auto; }
 header form::before { content: ""; position: absolute; left: 10px; top: 50%; width: 16px; height: 16px; margin-top: -8px; background: var(--muted); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5L20.5 20.5'/%3E%3C/svg%3E") center / contain; }
 
+#update { display: flex; align-items: center; gap: 10px; margin-left: auto; padding: 3px 3px 3px 12px; border-radius: 999px; background: var(--fill-2); box-shadow: 0 0 0 1px var(--line); font-size: 13px; font-weight: 500; white-space: nowrap; }
+#update:has(button[hidden]) { padding: 5px 12px; }
+#update button { min-height: 26px; padding: 0 12px; }
+#update:not([hidden]) + form { margin-left: 0; }
+@media (max-width: 900px) { #update:not(:has(button[hidden])) { padding: 0; background: none; box-shadow: none; } #update:not(:has(button[hidden])) span { display: none; } }
+
 main { max-width: 720px; margin: 0 auto; padding: 16px; }
 main.full { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: none; padding: 20px var(--gutter) 48px; }
 

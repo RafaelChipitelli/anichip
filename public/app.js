@@ -794,6 +794,44 @@ function route() {
   return renderHome().catch(fail);
 }
 
+// Installed copies: offers the new version, and loads the page again once it is running.
+const updateBox = document.getElementById("update");
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function offerUpdate() {
+  const { current, version } = await api("/api/update");
+  if (!version) return;
+  const [text, start] = updateBox.children;
+  updateBox.title = `Version ${version}`;
+  updateBox.hidden = false;
+  start.addEventListener("click", async () => {
+    start.hidden = true;
+    text.textContent = "Downloading update";
+    const timer = setInterval(async () => {
+      const { percent } = await api("/api/update").catch(() => ({}));
+      if (percent) text.textContent = `Downloading update ${percent}%`;
+    }, 700);
+    try {
+      const res = await fetch("/api/update", { method: "POST" }).catch(() => null); // null: the installer already ended the server
+      if (res && !res.ok) throw new Error(await res.text());
+      clearInterval(timer);
+      await wait(700); // for an answer still on its way
+      text.textContent = "Installing update";
+      for (let i = 0; i < 90; i++) {
+        await wait(1000);
+        const now = await api("/api/update").catch(() => null);
+        if (now && now.current !== current) return location.reload();
+      }
+      throw new Error("The update did not finish. Close anichip and open it again.");
+    } catch (err) {
+      clearInterval(timer);
+      notify(err.message, true);
+      text.textContent = "New update available";
+      start.hidden = false;
+    }
+  });
+}
+offerUpdate().catch(() => {}); // offline, or no answer: asks again the next time it opens
+
 // Over the art of a show the menu has no background until the page moves.
 const atTop = () => document.body.classList.toggle("top", scrollY < 30);
 window.addEventListener("scroll", atTop, { passive: true });

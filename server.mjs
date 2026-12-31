@@ -13,6 +13,7 @@ import { extname, join } from "node:path";
 import { allTags, browse, canImport, extras, importOptions, importShows, latest, library, mark, searchShows, show, warm } from "./library.mjs";
 import { play, progress } from "./mpv.mjs";
 import { DATA, ROOT } from "./paths.mjs";
+import { check, update } from "./update.mjs";
 import { UA, episodes, fetchText, source } from "./provider.mjs";
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -197,6 +198,10 @@ async function handle(req, res) {
     let body = "";
     for await (const chunk of req) body += chunk;
     return json(res, { gone: await importShows(JSON.parse(body)) });
+  }
+  if (path === "/api/update" && isThisComputer(req)) {
+    if (req.method === "POST") await update();
+    return json(res, await check());
   }
   if (path === "/api/play" && req.method === "POST") {
     if (!isThisComputer(req)) return send(res, 403, "mpv only opens from the computer itself.");

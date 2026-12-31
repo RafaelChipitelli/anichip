@@ -35,12 +35,19 @@ Name: "{autodesktop}\anichip"; Filename: "{sys}\conhost.exe"; Parameters: "--hea
 
 [Run]
 Filename: "{sys}\conhost.exe"; Parameters: "--headless ""{app}\node.exe"" ""{app}\open.mjs"""; WorkingDir: "{app}"; Description: "Open anichip"; Flags: postinstall nowait skipifsilent
+; After an update asked for in the app (update.mjs), whose window is still open.
+Filename: "{sys}\conhost.exe"; Parameters: "--headless ""{app}\node.exe"" ""{app}\open.mjs"" --no-window"; WorkingDir: "{app}"; Flags: nowait; Check: IsUpdate
 
 [UninstallDelete]
 ; mpv keeps its settings and cache here.
 Type: filesandordirs; Name: "{app}\mpv"
 
 [Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:update|no}') = 'yes';
+end;
+
 // The server stays on after the window closes, and files in use cannot be replaced.
 procedure StopApp;
 var

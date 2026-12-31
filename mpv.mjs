@@ -53,6 +53,11 @@ async function bestStream(master, referer) {
 let current = null; // { quit, closed } of the open player
 let count = 0;
 
+export async function stop() {
+  current?.quit();
+  await current?.closed;
+}
+
 function openPipe(path, child) {
   return new Promise((resolve, reject) => {
     const attempt = () => {
@@ -70,8 +75,7 @@ export async function play(id, title, ep, epId) {
   const { master, referer, subtitle } = await source(epId);
   const { video, audio } = await bestStream(master, referer);
   // One player at a time. Waiting for the old one also gets its position saved.
-  current?.quit();
-  await current?.closed;
+  await stop();
 
   const saved = progress[id]?.eps[ep];
   const start = saved && !saved.done ? saved.time : 0;

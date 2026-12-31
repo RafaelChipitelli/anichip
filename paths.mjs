@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 export const ROOT = dirname(fileURLToPath(import.meta.url));
 const packed = join(ROOT, "mpv", "mpv.exe");
-const installed = existsSync(packed);
+export const installed = existsSync(packed);
 // mpv.exe by name: plain "mpv" may pick mpv.com, which opens a terminal window next to the video.
 export const MPV = installed ? packed : "mpv.exe";
 // Outside the program's folder, so updating or removing the program keeps the watch history.

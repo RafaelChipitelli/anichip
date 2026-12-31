@@ -26,8 +26,10 @@ if (!up) {
     up = await isUp();
   }
 }
-// There is no terminal to show an error in, so open the log instead.
 const browser = BROWSERS.find(existsSync);
+// After an update the window is still open, waiting for the server.
+if (up && process.argv.includes("--no-window")) process.exit();
+// There is no terminal to show an error in, so open the log instead.
 if (up && browser) start(browser, [`--app=${APP}`]);
 else if (up) start("explorer.exe", [APP]); // the default browser, in a normal tab
 else start("notepad.exe", [LOG]);

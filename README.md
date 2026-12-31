@@ -29,8 +29,11 @@ server keeps running after the window closes, and writes to `.data/server.log`.
 `installer/build.ps1` makes `dist/anichip-setup.exe`: anichip, Node and mpv in one file, for a Windows
 computer that has none of them. It needs `scoop install mpv inno-setup` and `npm install`. The
 installed app keeps its data in `%LOCALAPPDATA%\anichip`, which updating or removing it leaves alone.
-The file is not signed, so Windows warns before running it. `paths.mjs` tells an installed app from a
-checkout.
+`installer/publish.ps1` builds the version in `package.json` and publishes it in the public repository
+`anichip-releases`. Installed copies check there when they open and offer "Update now". They only accept
+a version signed with `.data/update-key.pem`: without that file no update can be published, so keep a copy.
+The installer has no Windows certificate, so Windows warns before running it. `paths.mjs` tells an
+installed app from a checkout.
 
 ## Reaching it from the phone
 
