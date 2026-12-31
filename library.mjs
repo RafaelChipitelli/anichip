@@ -198,6 +198,30 @@ export async function show({ id = null, malId: mal = null }) {
   return { id, title, malId: mal, meta, episodes: id ? await episodes(id) : [] };
 }
 
+async function aniZip(mal) {
+  const res = await fetch(`https://api.ani.zip/mappings?mal_id=${mal}`, { signal: AbortSignal.timeout(15000) });
+  if (res.status === 404) return {};
+  if (!res.ok) throw new Error(`ani.zip answered HTTP ${res.status}`);
+  return res.json();
+}
+
+// Promotional art made to be a background, 1280 pixels wide or more: the best liked ones on the
+// page TheTVDB has for the series, or the single one ani.zip knows. New shows may have only one.
+export const backdrops = (mal) => keep(`backdrops ${mal}`, async () => {
+  const { mappings, images = [] } = await aniZip(mal);
+  const known = images.filter((i) => i.coverType === "Fanart").map((i) => i.url);
+  if (!mappings?.thetvdb_id) return known;
+  try {
+    const res = await fetch(`https://thetvdb.com/dereferrer/series/${mappings.thetvdb_id}`, { signal: AbortSignal.timeout(15000) });
+    if (!res.ok) throw new Error(`TheTVDB answered HTTP ${res.status}`);
+    const found = (await res.text()).match(/https:\/\/artworks\.thetvdb\.com\/banners\/[\w/.-]*(?:backgrounds|fanart)\/[\w/.-]+\.(?:jpg|png)/g) ?? [];
+    return [...new Set([...known, ...found.filter((url) => !/_t\.\w+$/.test(url))])].slice(0, 6); // _t: small copies
+  } catch (err) {
+    console.error(`backdrops of ${mal}: ${err.message}`);
+    return known;
+  }
+}, 24 * 60 * 60 * 1000);
+
 // What the show page adds once it is open: a picture and the title of each episode, from ani.zip,
 // and the shows AniList users recommend to who liked this one. Either may come back empty.
 export async function extras(mal) {
@@ -206,10 +230,7 @@ export async function extras(mal) {
     return empty;
   };
   const pictures = keep(`pictures ${mal}`, async () => {
-    const res = await fetch(`https://api.ani.zip/mappings?mal_id=${mal}`, { signal: AbortSignal.timeout(15000) });
-    if (res.status === 404) return {};
-    if (!res.ok) throw new Error(`ani.zip answered HTTP ${res.status}`);
-    const list = Object.entries((await res.json()).episodes ?? {});
+    const list = Object.entries((await aniZip(mal)).episodes ?? {});
     return Object.fromEntries(list.map(([ep, e]) => [ep, { image: e.image ?? null, title: e.title?.en?.replaceAll("`", "'") ?? null }]));
   });
   const similar = keep(`similar ${mal}`, async () => {

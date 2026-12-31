@@ -10,7 +10,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { extname, join } from "node:path";
-import { allTags, browse, canImport, extras, importOptions, importShows, latest, library, mark, searchShows, show, warm } from "./library.mjs";
+import { allTags, backdrops, browse, canImport, extras, importOptions, importShows, latest, library, mark, searchShows, show, warm } from "./library.mjs";
 import { play, progress } from "./mpv.mjs";
 import { DATA, ROOT } from "./paths.mjs";
 import { check, update } from "./update.mjs";
@@ -174,6 +174,7 @@ async function handle(req, res) {
 
   if (path === "/api/progress") return json(res, { mpv: isThisComputer(req), shows: progress });
   if (path === "/api/extras") return json(res, await extras(Number(url.searchParams.get("malId"))));
+  if (path === "/api/backdrops") return json(res, await backdrops(Number(url.searchParams.get("malId"))));
   if (path === "/api/latest") {
     const days = Number(url.searchParams.get("days"));
     return json(res, await latest([1, 7, 30].includes(days) ? days : 1, url.searchParams.has("fresh")));

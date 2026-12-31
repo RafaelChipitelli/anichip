@@ -443,7 +443,7 @@ function hero(show, line, next, ...actions) {
     ...(meta?.next ? [stat(`Episode ${meta.next.episode}`, airsText(meta.next).replace("Airs ", "").replace(/^./, (x) => x.toUpperCase()))] : []),
   ];
   return tinted(el("div", { className: "hero" },
-    ...(art ? [el("img", { className: meta.banner ? "art" : "art blur", src: art, alt: "" })] : []),
+    ...(art && !show.noArt ? [el("img", { className: meta.banner ? "art" : "art blur", src: art, alt: "" })] : []),
     el("div", { className: "who" }, cover(show, "cover"),
       el("div", {}, el("h1", { textContent: show.title }),
         ...(meta?.genres?.length ? [el("div", { className: "pills" }, ...meta.genres.slice(0, 4).map((g) => el("a", { href: browseHash({ year: "any", season: "any", tags: [g] }), textContent: g })))] : []),
@@ -451,6 +451,84 @@ function hero(show, line, next, ...actions) {
       ...(stats.length ? [el("div", { className: "stats" }, ...stats)] : [])),
     ...(next?.time ? [bar(next)] : [])), meta);
 }
+// The top of the home: one banner after the other, each with its own art changing behind it.
+// slides: [{ show, node }], where node is the hero() of the show.
+const ART_TIME = 40000;
+function stage(slides) {
+  const box = el("div", { className: "stage" }, ...slides.map((s) => s.node));
+  const dots = slides.map((s, i) => button("dot", s.show.title, () => { go(i); restart(); }));
+  if (dots.length > 1) box.append(el("div", { className: "dots" }, ...dots));
+
+  const load = (s) => (s.arts ??= api(`/api/backdrops?malId=${s.show.malId}`).catch(() => []).then((arts) => {
+    const { banner, cover: poster } = s.show.meta ?? {};
+    if (arts.length < 2 && banner) arts.push(banner); // a narrow strip, so only when there is little else
+    return arts.length ? arts : [poster].filter(Boolean);
+  }));
+  // Takes the art of a show away and then brings the next, once it is ready to be drawn. The two
+  // are never on screen together.
+  async function change(s) {
+    const arts = await load(s);
+    if (!arts.length || (arts.length === 1 && s.node.querySelector(".art"))) return;
+    s.at = ((s.at ?? -1) + 1) % arts.length;
+    const url = arts[s.at];
+    const img = el("img", { className: url === s.show.meta?.cover ? "art blur" : "art", src: url, alt: "" });
+    try { await img.decode(); } catch { return; }
+    const old = s.node.querySelectorAll(".art");
+    if (old.length) {
+      old.forEach((o) => o.classList.add("out"));
+      await wait(400);
+      old.forEach((o) => o.remove());
+    }
+    s.node.querySelector(".who").before(img);
+  }
+
+  let on = -1;
+  let shown = 0; // arts since this show came
+  function go(i) {
+    on = i;
+    shown = 1;
+    slides.forEach((s, n) => { s.node.classList.toggle("on", n === i); s.node.inert = n !== i; });
+    dots.forEach((d, n) => d.classList.toggle("on", n === i));
+    if (!slides[i].node.querySelector(".art")) change(slides[i]);
+    const next = slides[(i + 1) % slides.length];
+    if (next !== slides[i] && !next.node.querySelector(".art")) change(next); // ready when its turn comes
+  }
+  async function tick() {
+    if (!box.isConnected) return clearInterval(timer);
+    if (document.hidden) return;
+    const s = slides[on];
+    const { length } = await load(s);
+    // Someone about to press a button must not find another show under the mouse.
+    const busy = s.node.querySelector(".who").matches(":hover, :focus-within");
+    if (slides.length > 1 && !busy && shown >= Math.min(2, length)) return go((on + 1) % slides.length);
+    shown++;
+    change(s);
+  }
+  let timer;
+  const restart = () => {
+    clearInterval(timer);
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) timer = setInterval(tick, ART_TIME);
+  };
+  go(0);
+  restart();
+  return box;
+}
+// With nothing to continue, the top is for what everybody is watching these days.
+async function popularSlides() {
+  const { shows } = await api(`/api/browse?${new URLSearchParams({ trending: true, page: 1 })}`);
+  const top = [];
+  for (const s of shows) { // one season of each
+    if (!top.some((t) => s.meta.title.startsWith(t.meta.title) || t.meta.title.startsWith(s.meta.title))) top.push(s);
+    if (top.length === 5) break;
+  }
+  return top.map(({ malId, meta }, i) => {
+    const show = { malId, meta, title: meta.title, eps: {} };
+    const facts = [`#${i + 1} popular right now`, meta.total && !meta.movie ? countEpisodes(meta.total) : ""].filter(Boolean).join(", ");
+    const open = button("primary", `See ${meta.title}`, () => { location.hash = `#/show/${malId}`; }, icon("play"), meta.movie ? "See movie" : "See episodes");
+    return { show, node: hero({ ...show, noArt: true }, facts, null, open) };
+  });
+}
+
 function playButton(id, show, next) {
   const text = `${next.time ? "Continue" : "Watch"} episode ${next.ep}${next.time ? ` from ${clock(next.time)}` : ""}`;
   return button("primary", text, () => continueShow(id, show), icon("play"), text);
@@ -490,20 +568,28 @@ async function renderHome() {
     // Everything not finished, the last watched on top. Below it come the shows with an episode
     // to play, then the ones up to date, the soonest to air first.
     const airsAt = ([, show, next]) => (next ? 0 : show.meta.next.airingAt);
-    const [first, ...rest] = Object.entries(shows)
+    const watching = Object.entries(shows)
       .map(([id, show]) => [id, show, upNext(show)])
       .filter(([, show, next]) => next || show.meta?.next)
       .sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+    // The top takes turns between the last three. Then all of them stay in the list too, to be
+    // found without waiting for their turn.
+    const slides = watching.slice(0, 3).map(([id, show, next]) => {
+      const line = next ? `${episodeOf(next, show.meta)}, ${progressText(next)}` : `Up to date. Episode ${show.meta.next.episode}: ${airsText(show.meta.next)}`;
+      return { show, node: hero({ ...show, noArt: true }, line, next, ...(next ? [playButton(id, show, next)] : []), el("a", { href: `#/anime/${id}`, textContent: "All episodes", className: "button" })) };
+    });
+    const rest = watching.length > 1 ? [...watching] : [];
     rest.sort((a, b) => airsAt(a) - airsAt(b));
     const top = [];
-    if (first) {
-      const [id, show, next] = first;
-      const line = next ? `${episodeOf(next, show.meta)}, ${progressText(next)}` : `Up to date. Episode ${show.meta.next.episode}: ${airsText(show.meta.next)}`;
-      top.push(hero(show, line, next, ...(next ? [playButton(id, show, next)] : []), el("a", { href: `#/anime/${id}`, textContent: "All episodes", className: "button" })));
+    if (!slides.length) {
+      if (!view.children.length) view.append(skeleton());
+      slides.push(...await popularSlides().catch(() => []));
+      if (location.hash !== here) return;
     }
-    if (rest.length || !first) {
+    if (slides.length) top.push(stage(slides));
+    if (rest.length || !slides.length) {
       top.push(el("section", { className: "panel" }, el("div", { className: "head" }, heading("clock", "Continue watching", rest.length)),
-        first ? el("div", { className: "cards" }, ...rest.map(showCard)) : el("p", { className: "status", textContent: "Nothing to continue. Search for a show to start." })));
+        rest.length ? el("div", { className: "cards" }, ...rest.map(showCard)) : el("p", { className: "status", textContent: "Nothing to continue. Search for a show to start." })));
     }
     // Importing is only useful before there is a list, so nothing else links to it.
     if (canImport && !Object.keys(shows).length) top.push(el("section", {}, el("a", { href: "#/import", className: "more", textContent: "Import from MyAnimeList and ani-cli" })));
