@@ -11,7 +11,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { UA, episodes, fetchText, search, source } from "./provider.mjs";
+import { allTags, browse, extras, importOptions, importShows, latest, library, mark, searchShows, show, warm } from "./library.mjs";
+import { play, progress } from "./mpv.mjs";
+import { UA, episodes, fetchText, source } from "./provider.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -33,6 +35,7 @@ function loadSecret() {
 const SECRET = loadSecret();
 const hmac = (value) => createHmac("sha256", SECRET).update(value).digest("base64url");
 const SESSION_VALUE = hmac("session-v1");
+const SESSION_COOKIE = { "Set-Cookie": `${COOKIE}=${SESSION_VALUE}; Max-Age=${ONE_YEAR}; Path=/; HttpOnly; SameSite=Lax` };
 
 // Vertical position of the subtitle bottom edge, in percent of the video height, for shows
 // with burned-in subtitles. Keys are exact titles from the search results.
@@ -110,11 +113,12 @@ function positionCues(vtt, line) {
   return vtt.replace(/^((?:\d+:)?\d+:\d+\.\d+\s+-->\s+(?:\d+:)?\d+:\d+\.\d+)[^\n\r]*/gm, `$1 line:${line}%,end`);
 }
 
-const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".ico": "image/x-icon" };
 const STATIC = {
   "/": "public/index.html",
   "/app.js": "public/app.js",
   "/style.css": "public/style.css",
+  "/app.ico": "public/app.ico",
   "/vendor/hls.min.js": "node_modules/hls.js/dist/hls.min.js",
 };
 
@@ -122,6 +126,12 @@ function send(res, status, body, type = "text/plain; charset=utf-8", extra = {})
   res.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store", ...extra });
   res.end(body);
 }
+// mpv opens on this computer, so only a browser on it may ask for that. Tailscale forwards the
+// phone's requests from this machine too, but adds the forwarding header. The host check keeps
+// out websites that point their own name at 127.0.0.1.
+const isThisComputer = (req) =>
+  [`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(req.headers.host) &&
+  ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress) && !req.headers["x-forwarded-for"];
 const json = (res, data) => send(res, 200, JSON.stringify(data), "application/json");
 
 async function handle(req, res) {
@@ -130,10 +140,7 @@ async function handle(req, res) {
 
   if (path === "/login") {
     if (!safeEqual(url.searchParams.get("key") ?? "", SECRET)) return send(res, 403, "Wrong key.");
-    return send(res, 302, "", "text/plain", {
-      "Set-Cookie": `${COOKIE}=${SESSION_VALUE}; Max-Age=${ONE_YEAR}; Path=/; HttpOnly; SameSite=Lax`,
-      Location: "/",
-    });
+    return send(res, 302, "", "text/plain", { ...SESSION_COOKIE, Location: "/" });
   }
 
   // Media routes are authorized by their signed token, so native players need no cookie.
@@ -148,11 +155,17 @@ async function handle(req, res) {
     return send(res, 200, positionCues(text, payload.line), "text/vtt; charset=utf-8");
   }
 
+  // No login on the computer itself: opening the page starts the session. The other requests
+  // still need its cookie, which a different site open in the browser cannot send.
+  if (path === "/" && isThisComputer(req)) {
+    return send(res, 200, readFileSync(join(ROOT, STATIC["/"])), MIME[".html"], SESSION_COOKIE);
+  }
+
   if (!hasSession(req)) {
     return send(res, 401, "Locked. Open the login link printed by the server once on this device.");
   }
 
-  if (path === "/api/search") return json(res, await search(url.searchParams.get("q") ?? ""));
+  if (path === "/api/search") return json(res, await searchShows(url.searchParams.get("q") ?? ""));
   if (path === "/api/episodes") return json(res, await episodes(url.searchParams.get("id") ?? ""));
   if (path === "/api/source") {
     const { master, referer, subtitle } = await source(url.searchParams.get("epId") ?? "");
@@ -161,6 +174,39 @@ async function handle(req, res) {
       master: `/m/${signToken({ u: master, r: referer })}`,
       subtitle: subtitle && `/s/${signToken({ u: subtitle, r: referer, line })}`,
     });
+  }
+
+  if (path === "/api/progress") return json(res, { mpv: isThisComputer(req), shows: progress });
+  if (path === "/api/extras") return json(res, await extras(Number(url.searchParams.get("malId"))));
+  if (path === "/api/latest") {
+    const days = Number(url.searchParams.get("days"));
+    return json(res, await latest([1, 7, 30].includes(days) ? days : 1, url.searchParams.has("fresh")));
+  }
+  if (path === "/api/tags") return json(res, await allTags());
+  if (path === "/api/browse") {
+    const { year, season, upcoming, trending, page } = Object.fromEntries(url.searchParams);
+    return json(res, await browse({ year, season, upcoming, trending, page, tags: url.searchParams.getAll("tag") }));
+  }
+  if (path === "/api/show") {
+    const malId = Number(url.searchParams.get("malId")) || null;
+    return json(res, await show({ id: url.searchParams.get("id"), malId }));
+  }
+  if (path === "/api/mark" && req.method === "POST" && isThisComputer(req)) {
+    const { id, title, ep, done } = Object.fromEntries(url.searchParams);
+    await mark({ id, title, ep, done: done === "true" });
+    return json(res, {});
+  }
+  if (path === "/api/library") return json(res, { mpv: isThisComputer(req), shows: isThisComputer(req) ? await library() : {} });
+  if (path === "/api/import" && isThisComputer(req)) {
+    if (req.method !== "POST") return json(res, await importOptions());
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    return json(res, { gone: await importShows(JSON.parse(body)) });
+  }
+  if (path === "/api/play" && req.method === "POST") {
+    if (!isThisComputer(req)) return send(res, 403, "mpv only opens from the computer itself.");
+    const { id, title, ep, epId } = Object.fromEntries(url.searchParams);
+    return json(res, await play(id, title, ep, epId));
   }
 
   const file = STATIC[path];
@@ -189,6 +235,8 @@ createServer((req, res) => {
     .filter((i) => i?.family === "IPv4" && !i.internal)
     .map((i) => i.address);
   const hosts = HOST === "0.0.0.0" ? lan : [HOST];
+  warm();
+  setInterval(warm, 10 * 60 * 1000);
   console.log(`anichip listening on ${HOST}:${PORT}`);
   console.log("Open one of these once on the phone to log in (keep it private):");
   for (const h of hosts) console.log(`  http://${h}:${PORT}/login?key=${SECRET}`);

@@ -19,6 +19,11 @@ On start the server prints a login link with the secret key. Open it once on eac
 sets a session cookie valid for a year. The key lives in `.data/secret` (gitignored); delete
 that file and restart to rotate it, which logs every device out.
 
+On Windows, `powershell -ExecutionPolicy Bypass -File shortcut.ps1` puts an icon on the desktop.
+It runs `open.mjs`, which starts the server in the background when needed and opens the app in its
+own window, with no terminal. The computer itself needs no login link; other devices do. The
+server keeps running after the window closes, and writes to `.data/server.log`.
+
 ## Reaching it from the phone
 
 [Tailscale](https://tailscale.com) puts the phone and the computer on a private network and
@@ -47,6 +52,28 @@ terminal), and Safari in HTTPS-Only mode refuses it.
   foreign `Origin`, so the browser cannot fetch either directly. Proxy URLs carry an HMAC
   signature, so the proxy only fetches what the server handed out. Video passes through the
   server: about 1 GB per 25-minute episode at 1080p.
+- `mpv.mjs` is for the computer the server runs on: there, clicking an episode opens it in mpv
+  (which must be on the PATH) at the best quality. The position is saved to
+  `.data/progress.json` every 5 seconds and when mpv closes; the next click resumes there. An
+  episode counts as watched at 80%. Other devices keep the browser player, with their own history.
+- `library.mjs` fills the home screen of that computer. Import reads the public MyAnimeList list of
+  the user in `.data/config.json` (`{ "malUser": "name" }`) and the ani-cli history, matches both
+  by the MyAnimeList id in the video address, and saves only what is confirmed on the page. It
+  never writes to MyAnimeList or ani-cli. Covers and episode counts come from AniList.
+- The Season page browses AniList by year, season and tags, most popular first, back to 1940 and
+  ahead to what is only announced. With several tags a show must have all of them. Opening one looks it up on
+  the provider by title and confirms it by MyAnimeList id; when that fails, the page links to the
+  search. Marking an episode as watched marks the ones before it too, and unmarking it also
+  unmarks the ones after it.
+- A show's page gets the picture and title of each episode from ani.zip, and "More like this" from
+  AniList's recommendations (or, before a show is out, the popular ones of its genres).
+- What AniList and ani.zip answer is saved in `.data/cache.json` (`cache.mjs`): pages show the saved
+  answer at once and a newer one is fetched behind it. The server also fetches the tabs' lists
+  before they are opened, because AniList takes only 30 requests a minute.
+- Latest lists the episodes of the last day, week or month by AniList's airing times (the provider
+  may take a few hours more to have one). Popular is AniList's trending order.
+- Search joins the provider's results (English and romanized names) with AniList's, which also
+  knows the original names in Japanese, Chinese or Korean.
 - Playback uses hls.js wherever it runs, iPhones on iOS 17.1+ included. Safari's native HLS
   player loads this provider's playlists and then fails with error 4 without fetching a segment.
 - `subtitle-lines.json` lifts the English subtitles of shows that have subtitles burned into the

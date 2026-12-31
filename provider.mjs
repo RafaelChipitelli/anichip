@@ -8,10 +8,16 @@ export const UA =
 // The embed page ships its config as base64(json XOR this key).
 const EMBED_KEY = Buffer.from("otaku-embed-v1");
 
-export async function fetchText(url, referer) {
+// The provider allows 90 requests a minute. Over that it answers 429: wait and try once more.
+export async function fetchText(url, referer, retry = true) {
   const headers = { "User-Agent": UA };
   if (referer) headers.Referer = referer;
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
+  if (res.status === 429 && retry) {
+    const wait = Math.min(Number(res.headers.get("retry-after")) || 30, 60);
+    await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+    return fetchText(url, referer, false);
+  }
   const text = await res.text();
   if (/<title>Just a moment/i.test(text)) throw new Error(`Blocked by Cloudflare: ${url}`);
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
@@ -21,15 +27,22 @@ export async function fetchText(url, referer) {
 const decodeEntities = (s) =>
   s.replace(/&#039;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 
-// Returns [{ id, title }]. The id is the slug, e.g. "spare-me-great-lord-season-2-4313".
+// Returns [{ id, title, romaji, cover, count }]. The id is the slug, e.g. "spare-me-great-lord-season-2-4313".
 export async function search(query) {
   const page = await fetchText(`${BASE}/search?keyword=${encodeURIComponent(query)}`);
   // The top 10 sidebar repeats the result markup, so cut it off first.
   const main = page.split('id="main-sidebar"')[0];
   const results = [];
-  for (const block of main.split('<div class="film-detail">').slice(1)) {
+  for (const block of main.split('<div class="film-poster">').slice(1)) {
     const m = block.match(/<h3 class="film-name">\s*<a href="[^"]*\/([^"/]*)"\s*title="([^"]*)"/);
-    if (m) results.push({ id: m[1], title: decodeEntities(m[2]) });
+    if (!m) continue;
+    results.push({
+      id: m[1],
+      title: decodeEntities(m[2]),
+      romaji: decodeEntities(block.match(/data-jname="([^"]*)"/)?.[1] ?? ""),
+      cover: block.match(/<img[^>]*?src="(https:[^"]+)"/)?.[1] ?? null,
+      count: Number(block.match(/tick-eps">\s*(\d+)/)?.[1]) || null,
+    });
   }
   return results;
 }
@@ -53,8 +66,8 @@ function deobfuscate(blob) {
   return bytes.toString("utf8");
 }
 
-// Resolves one episode to { master, referer, subtitle } (subtitle may be null).
-export async function source(epId, mode = "sub") {
+// The address of the player page for one episode, or null when it has no usable server.
+async function embedUrl(epId, mode) {
   const servers = (await fetchText(`${BASE}/api/theme/episode/servers?episodeId=${epId}`))
     .replace(/\\"/g, '"')
     .split("server-item");
@@ -64,8 +77,25 @@ export async function source(epId, mode = "sub") {
     const m = s.match(new RegExp(`data-type="${mode}"[\\s\\S]*?data-server-name="ZokoAnime"[\\s\\S]*?data-hash="([^"]*)"`));
     if (m) { hash = m[1]; break; }
   }
-  if (!hash) throw new Error(`No ZokoAnime ${mode} server for episode ${epId}`);
-  const embed = Buffer.from(hash, "base64").toString("utf8").trim();
+  return hash && Buffer.from(hash, "base64").toString("utf8").trim();
+}
+
+// MyAnimeList id of a show, which the player address of its episodes carries.
+// Null when the show has no episodes or no such address.
+const malIds = new Map();
+export async function malId(id) {
+  if (malIds.has(id)) return malIds.get(id);
+  const [first] = await episodes(id);
+  const embed = first && (await embedUrl(first.epId, "sub"));
+  const found = Number(embed?.match(/\/mal\/(\d+)\//)?.[1]) || null;
+  malIds.set(id, found);
+  return found;
+}
+
+// Resolves one episode to { master, referer, subtitle } (subtitle may be null).
+export async function source(epId, mode = "sub") {
+  const embed = await embedUrl(epId, mode);
+  if (!embed) throw new Error(`No ZokoAnime ${mode} server for episode ${epId}`);
   // The stream host wants the embed site as referer.
   const referer = embed.replace(/^(https?:\/\/[^/]*).*/, "$1/");
   const blob = (await fetchText(embed)).match(/window\.__P="([^"]*)"/)?.[1];
