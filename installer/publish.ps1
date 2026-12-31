@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $tag = "v$((Get-Content "$root\package.json" -Raw | ConvertFrom-Json).version)"
-$repo = 'RafaelChipitelli/anichip-releases'
+$repo = 'RafaelChipitelli/anichip'
 if ((gh release list --repo $repo --json tagName --jq '.[].tagName') -contains $tag) { throw "$tag is already published. Raise the version in package.json." }
 & "$PSScriptRoot\build.ps1"
 node "$PSScriptRoot\sign.mjs"

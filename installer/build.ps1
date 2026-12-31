@@ -15,19 +15,22 @@ Copy-Item "$mpv\mpv.exe", "$mpv\vulkan-1.dll" "$app\mpv"
 Copy-Item "$PSScriptRoot\mpv.conf" "$app\mpv\portable_config"
 
 # The licenses ask to travel with the programs.
+$version = (Get-Content "$root\package.json" -Raw | ConvertFrom-Json).version
 $nodeVersion = & $node --version
 $mpvVersion = (Get-Content "$mpv\manifest.json" -Raw | ConvertFrom-Json).version
+Copy-Item "$root\LICENSE" "$app\licenses\anichip.txt"
 Copy-Item "$root\node_modules\hls.js\LICENSE" "$app\licenses\hls.js.txt"
 Invoke-WebRequest "https://raw.githubusercontent.com/nodejs/node/$nodeVersion/LICENSE" -OutFile "$app\licenses\node.txt"
 Invoke-WebRequest "https://raw.githubusercontent.com/mpv-player/mpv/v$mpvVersion/LICENSE.GPL" -OutFile "$app\licenses\mpv.txt"
 Set-Content "$app\licenses\README.txt" @"
-anichip comes with these programs, unchanged:
+anichip $version (GPL-3.0) - source: https://github.com/RafaelChipitelli/anichip/tree/v$version
+
+It comes with these programs, unchanged:
 Node.js $nodeVersion - https://github.com/nodejs/node/tree/$nodeVersion
 mpv $mpvVersion (GPL) - source: https://github.com/mpv-player/mpv/tree/v$mpvVersion
 hls.js - https://github.com/video-dev/hls.js
 "@
 
-$version = (Get-Content "$root\package.json" -Raw | ConvertFrom-Json).version
 & "$(scoop prefix inno-setup)\ISCC.exe" /Qp "/DVersion=$version" "$PSScriptRoot\anichip.iss"
 if ($LASTEXITCODE) { throw 'Inno Setup failed.' }
 Get-Item "$root\dist\anichip-setup.exe"

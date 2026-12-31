@@ -1,7 +1,8 @@
 {
   "name": "anichip",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
+  "license": "GPL-3.0-only",
   "description": "Anime player for Windows that remembers where you stopped.",
   "type": "module",
   "scripts": {

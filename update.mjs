@@ -1,5 +1,5 @@
-// Updates for installed copies. installer/publish.ps1 puts each version in a public repository
-// together with update.json, signed by a key that only exists on the computer that publishes.
+// Updates for installed copies. installer/publish.ps1 puts each version in the releases of the
+// repository, together with update.json, signed by a key that only exists on the computer that publishes.
 import { spawn } from "node:child_process";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { stop } from "./mpv.mjs";
 import { DATA, ROOT, installed } from "./paths.mjs";
 
-const FILES = "https://github.com/RafaelChipitelli/anichip-releases/releases/latest/download";
+const FILES = "https://github.com/RafaelChipitelli/anichip/releases/latest/download";
 const KEY = createPublicKey({ key: Buffer.from("MCowBQYDK2VwAyEA6fRASEcz4Uy07losBx/xRxx1CPLgArhyk9dfRGx6x48=", "base64"), format: "der", type: "spki" });
 const FOLDER = join(DATA, "update");
 const current = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;

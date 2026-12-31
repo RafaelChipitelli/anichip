@@ -1,12 +1,87 @@
 # anichip
 
-An anime player for Windows: pick a show, press play, and it remembers where you stopped. Episodes open
-in mpv; the same server can also play them in a phone's browser.
+An anime player for Windows. Pick a show, press play, and it remembers where you stopped.
 
-**Just want to use it?** [Download the installer](https://github.com/RafaelChipitelli/anichip-releases/releases/latest),
-open it and you are done. That page also explains how to use the app. The rest of this one is about the code.
+### [⬇ Download anichip](https://github.com/RafaelChipitelli/anichip/releases/latest/download/anichip-setup.exe)
 
-## Run from the code
+One file with everything inside. No account, no setup, nothing else to install.
+Free and open source: use it, change it, share it.
+
+![The home screen, ready to continue an episode](images/home.jpg)
+
+## Install
+
+1. [Download `anichip-setup.exe`](https://github.com/RafaelChipitelli/anichip/releases/latest/download/anichip-setup.exe) and open it.
+2. Windows may say **"Windows protected your PC"**. Click **More info**, then **Run anyway**. It says that because the installer has no paid signing certificate.
+3. Click through to **Install**. It does not ask for an administrator password.
+4. Open **anichip** from the desktop icon or the Start menu.
+
+## What you need
+
+- Windows 10 or 11, 64-bit
+- An internet connection
+- About 200 MB of free space
+- Google Chrome or Microsoft Edge (Edge already comes with Windows)
+
+## How to use it
+
+1. **Find a show.** Search by name, or look through **Latest**, **Popular** and **Season**.
+2. **Click an episode.** The video opens in its own window after a few seconds, with English subtitles.
+3. **Close it whenever you want.** Next time, **Continue** opens the same episode at the same minute.
+
+An episode counts as watched once you have seen 80% of it. To mark one by hand, click the circle on its picture; the episodes before it are marked too.
+
+![Episodes of a show, with the watched ones marked](images/episodes.jpg)
+
+![Browsing a season by year and tags](images/season.jpg)
+
+### Keys in the video window
+
+| Key | What it does |
+|---|---|
+| `Space` | Pause or play |
+| `F` | Full screen |
+| `←` `→` | Back or forward 5 seconds |
+| `↓` `↑` | Back or forward 1 minute |
+| `9` `0` | Volume down or up |
+| `V` | Hide or show subtitles |
+| `Q` | Close and save your place |
+
+## Updates
+
+When there is a new version, **New update available** shows up at the top of the app. Click **Update now** and it does the rest. Your list and your place in each episode stay as they are.
+
+## If something goes wrong
+
+- **An episode does not open.** Wait a minute and try again, since the video site may be down. If it keeps happening, check for an update.
+- **An episode is missing.** New ones can take a few hours to appear after they air.
+- **There is no "New update available".** Close the app and open it again. You can also download the installer from this page and run it over the version you have.
+
+## Uninstall
+
+Go to **Settings > Apps > Installed apps**, find **anichip** and choose **Uninstall**. Your watch history stays in `%LOCALAPPDATA%\anichip`, in case you come back. Delete that folder to erase it.
+
+## Good to know
+
+- Your watch history is saved only on your computer.
+- anichip is an unofficial personal project. It hosts no videos: they are streamed from a third-party website, which can change or stop working at any time. Whether you may watch them depends on the rules where you live.
+- Show details come from [AniList](https://anilist.co), and pictures from [TheTVDB](https://thetvdb.com) and ani.zip. All artwork belongs to its owners.
+- The installer includes [Node.js](https://nodejs.org), [mpv](https://mpv.io) (GPL) and [hls.js](https://github.com/video-dev/hls.js). Their licenses and source links are in the `licenses` folder of the installed app.
+
+## Make it yours
+
+I made anichip for free and I want it to stay free. [Fork it](https://github.com/RafaelChipitelli/anichip/fork)
+and change anything you like: the look, the features, the name. You do not need to ask. If you make something
+good and want it here too, open a pull request. Found a bug or have an idea? [Open an issue](https://github.com/RafaelChipitelli/anichip/issues).
+
+The license is [GPL-3.0](LICENSE): you may use, change and share anichip, and if you share a changed version,
+its code must be open under the same license. `provider.mjs` is a port of code from
+[ani-cli](https://github.com/pystardust/ani-cli), which has that license too. The anime artwork, including the
+app icon and the pictures on this page, belongs to its owners and is not covered by it.
+
+## For developers
+
+### Run from the code
 
 You need [Node](https://nodejs.org) 20 or newer, and [mpv](https://mpv.io) on the PATH (`scoop install mpv`).
 
@@ -31,23 +106,36 @@ secret key. Open it once on each device: it sets a session cookie valid for a ye
 and never expose the server to the internet without real access control. The key lives in `.data/secret`
 (gitignored); delete that file and restart to rotate it, which logs every device out.
 
-## Publish a new version
+### Publish your own version
+
+To give your fork its own installer and updates, first:
+
+- Change the repository address in `update.mjs` and `installer/publish.ps1`.
+- Create a signing key, and put the public part that this prints in `KEY` in `update.mjs`:
+
+  ```sh
+  node -e "const c=require('crypto'),k=c.generateKeyPairSync('ed25519');require('fs').mkdirSync('.data',{recursive:true});require('fs').writeFileSync('.data/update-key.pem',k.privateKey.export({type:'pkcs8',format:'pem'}),{flag:'wx'});console.log(k.publicKey.export({type:'spki',format:'der'}).toString('base64'))"
+  ```
+
+- Change `AppId` in `installer/anichip.iss`, so that it installs next to the original instead of over it.
+
+Then, for each version:
 
 1. Raise `version` in `package.json`.
 2. Run `installer/publish.ps1`. Installed copies offer the update the next time they open.
 
-## Installer
+### Installer
 
 `installer/build.ps1` makes `dist/anichip-setup.exe`: anichip, Node and mpv in one file, for a Windows
 computer that has none of them. It needs `scoop install mpv inno-setup` and `npm install`. The
 installed app keeps its data in `%LOCALAPPDATA%\anichip`, which updating or removing it leaves alone.
-`installer/publish.ps1` builds the version in `package.json` and publishes it in the public repository
-`anichip-releases`. Installed copies check there when they open and offer "Update now". They only accept
+`installer/publish.ps1` builds the version in `package.json` and publishes it in the releases of
+this repository. Installed copies check there when they open and offer "Update now". They only accept
 a version signed with `.data/update-key.pem`: without that file no update can be published, so keep a copy.
 The installer has no Windows certificate, so Windows warns before running it. `paths.mjs` tells an
 installed app from a checkout.
 
-## Reaching it from the phone
+### Reaching it from the phone
 
 [Tailscale](https://tailscale.com) puts the phone and the computer on a private network and
 gives the computer an HTTPS address that only the account's own devices can open. With
@@ -65,7 +153,7 @@ address.
 rule for TCP 8787 that names no program (with fnm, `node` runs from a different folder in every
 terminal), and Safari in HTTPS-Only mode refuses it.
 
-## How it works
+### How it works
 
 - `provider.mjs` scrapes search results, episode lists and stream sources. It is a port of the
   `hianime_*` functions of [ani-cli](https://github.com/pystardust/ani-cli) 5.1.7. When the site changes and this breaks, update ani-cli
