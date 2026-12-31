@@ -1,0 +1,940 @@
+// Hash routes: #/ (search), #/anime/<id> (episodes), #/watch/<id>/<ep> (player).
+const view = document.getElementById("view");
+const titles = JSON.parse(localStorage.getItem("titles") ?? "{}"); // id -> title
+const lastEp = JSON.parse(localStorage.getItem("lastEp") ?? "{}"); // id -> episode number
+const episodeCache = {};
+let hls = null;
+
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+
+function remember(key, obj) {
+  localStorage.setItem(key, JSON.stringify(obj));
+}
+
+async function api(path, options) {
+  const res = await fetch(path, options);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+function showError(err) {
+  view.append(el("p", { className: "status error", textContent: err.message }));
+}
+
+async function getEpisodes(id) {
+  episodeCache[id] ??= await api(`/api/episodes?id=${encodeURIComponent(id)}`);
+  return episodeCache[id];
+}
+
+const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+const dayMonth = (date) => date.toLocaleDateString("en-US", { month: "long", day: "numeric" });
+const airDate = (next) => dayMonth(new Date(next.airingAt * 1000));
+function airsText({ airingAt }) {
+  const date = new Date(airingAt * 1000);
+  const days = Math.round((new Date(date).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+  const time = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  if (days <= 0) return `Airs today at ${time}`;
+  if (days === 1) return `Airs tomorrow at ${time}`;
+  return `Airs ${days < 7 ? `${date.toLocaleDateString("en-US", { weekday: "long" })}, ` : ""}${dayMonth(date)}`;
+}
+function premiere({ year, month, day }) {
+  if (!month) return year ? `Premieres in ${year}` : "No date yet";
+  if (!day) return `Premieres in ${new Date(year, month - 1).toLocaleDateString("en-US", { month: "long" })}`;
+  return `Premieres ${dayMonth(new Date(year, month - 1, day))}`;
+}
+const countEpisodes = (n) => `${n} episode${n === 1 ? "" : "s"}`;
+
+// Line icons, 24 by 24.
+const ICONS = {
+  play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
+  calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>',
+  list: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M10 9.2v5.6l4.6-2.8z"/>',
+  spark: '<path d="M12 3.5l2.1 6.4 6.4 2.1-6.4 2.1L12 20.5l-2.1-6.4L3.5 12l6.4-2.1z"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.4"/>',
+  check: '<path d="M5.5 12.5l4.2 4.2 8.8-9.4"/>',
+  left: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
+  right: '<path d="M9.5 5.5L16 12l-6.5 6.5"/>',
+};
+const icon = (name) => el("span", { className: "icon", innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>` });
+const heading = (name, text, count) => el("h2", {}, icon(name), text, ...(count ? [el("small", { textContent: count })] : []));
+
+// Each show brings the main color of its cover, and what is about it takes that tint.
+const tinted = (node, meta) => {
+  if (meta?.color) node.style.setProperty("--tint", meta.color);
+  return node;
+};
+// Green for the well rated, red for the badly rated, like a win rate.
+const score = (n) => el("span", { className: `score${n >= 75 ? " good" : n < 60 ? " bad" : ""}`, title: "Score on AniList" }, String(n), el("i", { textContent: "%" }));
+
+function poster(href, title, image, note, rank) {
+  const place = rank && (["1st", "2nd", "3rd"][rank - 1] ?? String(rank));
+  return el("a", { className: "poster", href },
+    image ? el("img", { src: image, alt: "", loading: "lazy" }) : el("div", { className: "nocover", textContent: title }),
+    ...(rank ? [el("span", { className: `rank r${rank}`, textContent: place })] : []),
+    el("h3", { textContent: title }), el("small", { textContent: note }));
+}
+// Empty covers while a list loads.
+const skeleton = () => el("div", { className: "posters", ariaHidden: true }, ...Array.from({ length: 12 }, () => el("div", { className: "poster bone" })));
+function seasonPoster({ malId, meta }, rank) {
+  const note = meta.out === 0 ? premiere(meta.start)
+    : meta.movie ? `Movie, ${meta.start.year}`
+    : meta.next ? `Episode ${meta.next.episode} on ${airDate(meta.next)}`
+    : meta.total ? countEpisodes(meta.total) : "";
+  return poster(`#/show/${malId}`, meta.title, meta.cover, note, rank);
+}
+
+// Shows side by side in one line, moved by the arrows, by dragging with the mouse, or by touch.
+const rowPlaces = new Map(); // where each row was left, by page, for Back and for redraws
+function posterRow(shows) {
+  const here = location.hash;
+  const row = el("div", { className: "row-posters" }, ...shows.map((s) => seasonPoster(s)));
+  let goal = null; // where the arrows are heading, so quick clicks add up
+  const move = (way) => {
+    const step = row.children[1] ? row.children[1].offsetLeft - row.children[0].offsetLeft : row.clientWidth;
+    const edges = 2 * row.children[0].offsetLeft; // a cover cut by the window comes whole next time
+    const count = Math.max(1, Math.floor((row.clientWidth - edges + 12) / step));
+    const most = row.scrollWidth - row.clientWidth;
+    goal = Math.min(most, Math.max(0, (Math.round((goal ?? row.scrollLeft) / step) + way * count) * step));
+    row.scrollTo({ left: goal, behavior: "smooth" });
+  };
+  row.addEventListener("scrollend", () => { goal = null; });
+  const back = button("arrow left", "Previous shows", () => move(-1), icon("left"));
+  const on = button("arrow right", "More shows", () => move(1), icon("right"));
+  const update = () => {
+    back.hidden = row.scrollLeft < 2;
+    on.hidden = row.scrollLeft > row.scrollWidth - row.clientWidth - 2;
+  };
+  row.addEventListener("scroll", () => {
+    rowPlaces.set(here, row.scrollLeft);
+    update();
+  });
+  let placed = false;
+  new ResizeObserver(() => { // the first call is when the row gets on screen
+    if (!placed && row.clientWidth) {
+      placed = true;
+      row.scrollLeft = rowPlaces.get(here) ?? 0;
+    }
+    update();
+  }).observe(row);
+
+  // Touch scrolls by itself. With the mouse, a press that moves is a drag and not a click.
+  let from = null;
+  let dragged = false;
+  row.addEventListener("dragstart", (e) => e.preventDefault());
+  row.addEventListener("pointerdown", (e) => {
+    dragged = false;
+    if (e.pointerType === "mouse" && e.button === 0) from = { x: e.clientX, left: row.scrollLeft };
+  });
+  row.addEventListener("pointermove", (e) => {
+    if (!from) return;
+    if (!dragged && Math.abs(e.clientX - from.x) < 6) return;
+    if (!dragged) row.setPointerCapture(e.pointerId);
+    goal = null;
+    dragged = true;
+    row.scrollLeft = from.left - (e.clientX - from.x);
+  });
+  const stop = () => { from = null; };
+  row.addEventListener("pointerup", stop);
+  row.addEventListener("pointercancel", stop);
+  row.addEventListener("pointerleave", stop);
+  row.addEventListener("click", (e) => { if (dragged) e.preventDefault(); }, true);
+  return el("div", { className: "slider" }, back, row, on);
+}
+
+const searchForm = document.getElementById("search");
+let typing;
+function goSearch() {
+  clearTimeout(typing);
+  const q = searchForm.q.value.trim();
+  if (q.length < 2) return;
+  const hash = `#/search/${encodeURIComponent(q)}`;
+  if (hash === location.hash) return;
+  // While typing, replace the entry, so Back leaves the search instead of undoing letters.
+  if (location.hash.startsWith("#/search/")) location.replace(hash);
+  else location.hash = hash;
+}
+searchForm.addEventListener("submit", (e) => { e.preventDefault(); goSearch(); });
+searchForm.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(goSearch, 500); });
+
+async function renderSearch(q) {
+  const here = location.hash;
+  if (searchForm.q.value.trim() !== q) searchForm.q.value = q;
+  const title = el("h1", { textContent: `Results for “${q}”` });
+  view.className = "full";
+  view.replaceChildren(el("section", {}, title, el("p", { className: "status", textContent: "Searching..." })));
+  const found = await api(`/api/search?q=${encodeURIComponent(q)}`);
+  if (location.hash !== here) return;
+  // A search for a tag ("isekai") also offers everything under it.
+  const words = q.toLowerCase();
+  const names = await loadTags().catch(() => []);
+  if (location.hash !== here) return;
+  const matching = /^(vr)?mmo(rpg)?$/.test(words) ? ["Virtual World", "Video Games"]
+    : names.filter((t) => t.toLowerCase().split(" ").some((_, i, all) => all.slice(i).join(" ").startsWith(words))).slice(0, 6);
+  const tagLinks = words.length > 2 && matching.length
+    ? [el("div", { className: "chips" }, "Browse by tag:", ...matching.map((t) => el("a", { className: "chip", href: browseHash({ year: "any", season: "any", tags: [t] }), textContent: t })))]
+    : [];
+  for (const r of found) if (r.id) titles[r.id] = r.title;
+  remember("titles", titles);
+  view.replaceChildren(el("section", {}, title, ...tagLinks, found.length
+    ? el("div", { className: "panel" }, el("div", { className: "posters" }, ...found.map((r) => (r.id ? poster(`#/anime/${r.id}`, r.title, r.cover, r.count ? countEpisodes(r.count) : "") : seasonPoster(r)))))
+    : el("p", { className: "status", textContent: "Nothing found." })));
+}
+
+// Browse: #/season/<year>/<season>/<tags>, with "any" for a part left open and "upcoming" in
+// place of the year for what has not premiered yet. A bare #/season is the current season.
+const SEASONS = ["winter", "spring", "summer", "fall"];
+const FIRST_YEAR = 1940; // the oldest season AniList has
+const QUICK_TAGS = ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Romance", "Sci-Fi", "Slice of Life", "Isekai",
+  "Reincarnation", "Virtual World", "Video Games", "Magic", "Super Power", "School", "Sports", "Mystery", "Horror"];
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+
+function seasonAt(offset) {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3 + offset * 3, 1);
+  return { year: String(start.getFullYear()), season: SEASONS[start.getMonth() / 3] };
+}
+const browseHash = ({ year, season, tags = [] }) =>
+  `#/season/${year}/${season}${tags.length ? `/${tags.map(encodeURIComponent).join(",")}` : ""}`;
+function browseQuery({ year, season, tags }, page) {
+  const query = new URLSearchParams({ page });
+  if (year === "upcoming") query.set("upcoming", 1);
+  else if (year !== "any") query.set("year", year);
+  if (season !== "any") query.set("season", season);
+  for (const t of tags) query.append("tag", t);
+  return query;
+}
+function browseTitle({ year, season }) {
+  if (year === "upcoming") return "Upcoming";
+  if (year === "any") return season === "any" ? "All time" : `Every ${season}`;
+  return season === "any" ? year : `${capital(season)} ${year}`;
+}
+
+let tagNames = null;
+const loadTags = async () => (tagNames ??= await api("/api/tags"));
+
+// Lists already loaded, by address, so Back returns to the same place in a long one.
+const browsed = new Map();
+
+async function renderBrowse(filter) {
+  const here = location.hash;
+  const go = (change) => { location.hash = browseHash({ ...filter, ...change }); };
+  const select = (label, options, value, onChange) => {
+    const s = el("select", { ariaLabel: label }, ...options.map(([v, text]) => el("option", { value: v, textContent: text })));
+    s.value = value;
+    s.addEventListener("change", () => onChange(s.value));
+    return s;
+  };
+
+  const same = (f) => f.year === filter.year && f.season === filter.season;
+  const tabs = [["Previous", seasonAt(-1)], ["Current", seasonAt(0)], ["Next", seasonAt(1)],
+    ["Upcoming", { year: "upcoming", season: "any" }], ["All time", { year: "any", season: "any" }]];
+  const newest = new Date().getFullYear() + 2;
+  const years = Array.from({ length: newest - FIRST_YEAR + 1 }, (_, i) => String(newest - i));
+  const toggle = (t) => go({ tags: filter.tags.includes(t) ? filter.tags.filter((x) => x !== t) : [...filter.tags, t] });
+  const chips = el("div", { className: "chips" }, ...[...new Set([...filter.tags, ...QUICK_TAGS])].map((t) => {
+    const b = button(`chip${filter.tags.includes(t) ? " on" : ""}`, t, () => toggle(t), t);
+    b.ariaPressed = filter.tags.includes(t);
+    return b;
+  }));
+  const more = el("input", { type: "text", placeholder: "More tags...", ariaLabel: "Add another tag" });
+  more.setAttribute("list", "tags");
+  const options = el("datalist", { id: "tags" });
+  loadTags().then((names) => options.append(...names.map((n) => el("option", { value: n })))).catch(() => {});
+  more.addEventListener("input", () => {
+    const name = tagNames?.find((t) => t.toLowerCase() === more.value.trim().toLowerCase());
+    // A name can start a longer one ("School", "School Club"): wait for a pick or for Enter.
+    if (name && !tagNames.some((t) => t !== name && t.startsWith(name))) toggle(name);
+  });
+  more.addEventListener("change", () => {
+    const name = tagNames?.find((t) => t.toLowerCase() === more.value.trim().toLowerCase());
+    if (name && location.hash === here) toggle(name);
+  });
+
+  const { parts, start } = posterPages((page) => browseQuery(filter, page),
+    filter.year === "upcoming" ? "Nothing announced with these filters." : "No shows with these filters.");
+  view.className = "full";
+  view.replaceChildren(el("section", {},
+    el("div", { className: "head" }, el("h1", { textContent: browseTitle(filter) }),
+      el("div", { className: "tabs" }, ...tabs.map(([text, f]) => el("a", { href: browseHash({ ...f, tags: filter.tags }), className: same(f) ? "on" : "", textContent: text })))),
+    el("div", { className: "filters" },
+      select("Year", [["any", "Any year"], ["upcoming", "Upcoming"], ...years.map((y) => [y, y])], filter.year, (year) => go({ year })),
+      select("Season", [["any", "Any season"], ...SEASONS.map((s) => [s, capital(s)])], filter.season, (season) => go({ season })),
+      more, options,
+      ...(filter.tags.length ? [button("clear", "Clear tags", () => go({ tags: [] }), "Clear tags")] : [])),
+    chips, el("div", { className: "panel" }, ...parts)));
+  start();
+}
+
+// A grid of shows from /api/browse that grows page by page. Call start() once it is on screen.
+function posterPages(query, empty, ranked) {
+  const here = location.hash;
+  const list = el("div", { className: "posters" });
+  const status = el("p", { className: "status" });
+  const moreButton = button("wide", "Show more", () => load(), "Show more");
+  const known = browsed.get(here);
+  const state = known && Date.now() - known.at < 30 * 60 * 1000 ? known : { shows: [], page: 0, more: true, scroll: 0, at: Date.now() };
+  const draw = () => {
+    list.replaceChildren(...state.shows.map((s, i) => seasonPoster(s, ranked && i + 1)));
+    status.textContent = state.shows.length ? "" : empty;
+    moreButton.textContent = "Show more";
+    moreButton.hidden = !state.more;
+  };
+  async function load() {
+    status.textContent = state.shows.length ? "Loading..." : "";
+    moreButton.hidden = true;
+    if (!state.shows.length) list.replaceChildren(...skeleton().children);
+    try {
+      const { shows, more: rest } = await api(`/api/browse?${query(state.page + 1)}`);
+      state.shows.push(...shows);
+      state.page++;
+      state.more = rest;
+      browsed.set(here, state);
+      draw();
+    } catch (err) {
+      if (!state.shows.length) list.replaceChildren();
+      status.textContent = err.message;
+      moreButton.textContent = "Try again";
+      moreButton.hidden = false;
+      setTimeout(() => location.hash === here && !moreButton.hidden && moreButton.isConnected && load(), 20000);
+    }
+  }
+  list.addEventListener("click", () => { state.scroll = scrollY; });
+  const start = () => {
+    if (!state.page) return load();
+    draw();
+    scrollTo(0, state.scroll);
+    state.scroll = 0;
+  };
+  return { parts: [list, status, moreButton], start };
+}
+
+function renderPopular() {
+  const { parts, start } = posterPages((page) => new URLSearchParams({ trending: 1, page }), "Nothing here.", true);
+  view.className = "full";
+  view.replaceChildren(el("section", {}, el("div", { className: "head" }, el("h1", { textContent: "Popular right now" })), el("div", { className: "panel" }, ...parts)));
+  start();
+}
+
+// Episodes that just came out: #/latest/<days>
+const PERIODS = [["1", "Last 24 hours"], ["7", "Last 7 days"], ["30", "Last 30 days"]];
+function ago(seconds) {
+  const hours = Math.floor((Date.now() / 1000 - seconds) / 3600);
+  if (hours < 1) return "just now";
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
+}
+function dayName(seconds) {
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const daysBack = Math.round((midnight - new Date(seconds * 1000).setHours(0, 0, 0, 0)) / 86400000);
+  return ["Today", "Yesterday"][daysBack] ?? new Date(seconds * 1000).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+}
+
+async function renderLatest(days) {
+  const here = location.hash;
+  const tabs = PERIODS.map(([n, text]) => el("a", { href: `#/latest/${n}`, className: n === days ? "on" : "", textContent: text }));
+  const head = el("div", { className: "head" }, el("h1", { textContent: "Latest episodes" }), el("div", { className: "tabs" }, ...tabs));
+  view.className = "full";
+  const status = el("p", { className: "status" });
+  const section = el("section", {}, head, el("div", { className: "panel" }, skeleton()));
+  view.replaceChildren(section);
+  const grid = (list) => el("div", { className: "posters" }, ...list.map((s) =>
+    poster(`#/show/${s.malId}`, s.meta.title, s.meta.cover, `${s.count > 1 ? `${s.count} new, up to episode` : "Episode"} ${s.episode}, ${ago(s.airedAt)}`)));
+  const draw = (all) => {
+    // A saved list can be some hours old.
+    const shows = all.filter((s) => s.airedAt > Date.now() / 1000 - days * 86400);
+    // A week reads best day by day; the other two are one list.
+    const byDay = Map.groupBy([...shows].sort((a, b) => b.airedAt - a.airedAt), (s) => dayName(s.airedAt));
+    section.replaceChildren(head, ...(!shows.length ? [status]
+      : days === "7" ? [...byDay].flatMap(([day, list]) => [el("div", { className: "panel" }, el("div", { className: "head" }, heading("calendar", day, list.length)), grid(shows.filter((s) => list.includes(s))))])
+      : [el("div", { className: "panel" }, grid(shows))]));
+  };
+  // First the saved list, then the newest one if it differs.
+  let shown = null;
+  for (const query of [`days=${days}`, `days=${days}&fresh`]) {
+    try {
+      const shows = await api(`/api/latest?${query}`);
+      if (location.hash !== here) return;
+      if (JSON.stringify(shows) !== shown) draw(shows);
+      shown = JSON.stringify(shows);
+    } catch (err) {
+      status.textContent = `${err.message} Trying again soon...`;
+      if (!shown) section.replaceChildren(head, status);
+      setTimeout(() => location.hash === here && renderLatest(days), 20000);
+      return;
+    }
+  }
+  status.textContent = "No episodes in this time.";
+}
+
+const toast = document.getElementById("toast");
+let toastTimer;
+function notify(text, stay) {
+  toast.textContent = text;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  if (!stay) toastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
+}
+
+// Opens an episode in mpv on the computer.
+async function playInMpv(id, title, { ep, epId }) {
+  notify(`Opening episode ${ep}...`, true);
+  try {
+    const { start } = await api(`/api/play?${new URLSearchParams({ id, title, ep, epId })}`, { method: "POST" });
+    notify(`Playing episode ${ep} in mpv${start ? ` from ${clock(start)}` : ""}.`);
+  } catch (err) {
+    notify(err.message);
+  }
+}
+
+// Where to pick a show up: the episode it stopped in, or the one after the last watched.
+function upNext({ last, eps, meta }) {
+  const at = (ep, rec) => ({ ep, time: rec?.time ?? 0, part: rec?.time ? rec.time / rec.duration : 0 });
+  if (eps[last] && !eps[last].done) return at(Number(last), eps[last]);
+  const ep = last === null ? 1 : Math.floor(Number(last)) + 1;
+  if (meta?.out != null && ep > meta.out) return null;
+  return at(ep, eps[ep]?.done ? null : eps[ep]);
+}
+
+async function continueShow(id, { title, last, eps }) {
+  try {
+    const list = await getEpisodes(id);
+    const at = list.findIndex((e) => e.ep === last);
+    const target = list[eps[last]?.done ? at + 1 : Math.max(at, 0)];
+    if (!target) return notify("The next episode is not available yet.");
+    await playInMpv(id, title, target);
+  } catch (err) {
+    notify(err.message);
+  }
+}
+
+const cover = (show, className = "") => show.meta?.cover
+  ? el("img", { className, src: show.meta.cover, alt: "" })
+  : el("div", { className: `${className} nocover`, textContent: show.title });
+const bar = ({ part }) => {
+  const fill = el("i");
+  fill.style.width = `${part * 100}%`;
+  return el("div", { className: "bar" }, fill);
+};
+
+const button = (className, label, onClick, ...children) => {
+  const b = el("button", { className, ariaLabel: label }, ...children);
+  b.addEventListener("click", onClick);
+  return b;
+};
+const progressText = (next) => (next.time ? `stopped at ${clock(next.time)}` : "not started");
+const episodeOf = (next, meta) => `Episode ${next.ep}${meta?.total ? ` of ${meta.total}` : ""}`;
+
+// The banner on top of the home and of each show's page. `next` is null with nothing to play.
+function hero(show, line, next, ...actions) {
+  const { meta, eps } = show;
+  const art = meta?.banner ?? meta?.cover;
+  const watched = Object.values(eps).filter((e) => e.done).length;
+  const stat = (label, ...value) => el("div", {}, el("small", { textContent: label }), el("strong", {}, ...value));
+  const stats = [
+    ...(meta?.score ? [stat("Score", score(meta.score))] : []),
+    ...(watched ? [stat("Watched", String(watched), ...(meta?.total ? [el("i", { textContent: ` / ${meta.total}` })] : []))] : []),
+    ...(meta?.next ? [stat(`Episode ${meta.next.episode}`, airsText(meta.next).replace("Airs ", "").replace(/^./, (x) => x.toUpperCase()))] : []),
+  ];
+  return tinted(el("div", { className: "hero" },
+    ...(art && !show.noArt ? [el("img", { className: meta.banner ? "art" : "art blur", src: art, alt: "" })] : []),
+    el("div", { className: "who" }, cover(show, "cover"),
+      el("div", {}, el("h1", { textContent: show.title }),
+        ...(meta?.genres?.length ? [el("div", { className: "pills" }, ...meta.genres.slice(0, 4).map((g) => el("a", { href: browseHash({ year: "any", season: "any", tags: [g] }), textContent: g })))] : []),
+        el("p", { textContent: line }), ...(actions.length ? [el("div", { className: "row" }, ...actions)] : [])),
+      ...(stats.length ? [el("div", { className: "stats" }, ...stats)] : [])),
+    ...(next?.time ? [bar(next)] : [])), meta);
+}
+// The top of the home: one banner after the other, each with its own art changing behind it.
+// slides: [{ show, node }], where node is the hero() of the show.
+const ART_TIME = 40000;
+function stage(slides) {
+  const box = el("div", { className: "stage" }, ...slides.map((s) => s.node));
+  const dots = slides.map((s, i) => button("dot", s.show.title, () => { go(i); restart(); }));
+  if (dots.length > 1) box.append(el("div", { className: "dots" }, ...dots));
+
+  const load = (s) => (s.arts ??= api(`/api/backdrops?malId=${s.show.malId}`).catch(() => []).then((arts) => {
+    const { banner, cover: poster } = s.show.meta ?? {};
+    if (arts.length < 2 && banner) arts.push(banner); // a narrow strip, so only when there is little else
+    return arts.length ? arts : [poster].filter(Boolean);
+  }));
+  // Takes the art of a show away and then brings the next, once it is ready to be drawn. The two
+  // are never on screen together.
+  async function change(s) {
+    const arts = await load(s);
+    if (!arts.length || (arts.length === 1 && s.node.querySelector(".art"))) return;
+    s.at = ((s.at ?? -1) + 1) % arts.length;
+    const url = arts[s.at];
+    const img = el("img", { className: url === s.show.meta?.cover ? "art blur" : "art", src: url, alt: "" });
+    try { await img.decode(); } catch { return; }
+    const old = s.node.querySelectorAll(".art");
+    if (old.length) {
+      old.forEach((o) => o.classList.add("out"));
+      await wait(400);
+      old.forEach((o) => o.remove());
+    }
+    s.node.querySelector(".who").before(img);
+  }
+
+  let on = -1;
+  let shown = 0; // arts since this show came
+  function go(i) {
+    on = i;
+    shown = 1;
+    slides.forEach((s, n) => { s.node.classList.toggle("on", n === i); s.node.inert = n !== i; });
+    dots.forEach((d, n) => d.classList.toggle("on", n === i));
+    if (!slides[i].node.querySelector(".art")) change(slides[i]);
+    const next = slides[(i + 1) % slides.length];
+    if (next !== slides[i] && !next.node.querySelector(".art")) change(next); // ready when its turn comes
+  }
+  async function tick() {
+    if (!box.isConnected) return clearInterval(timer);
+    if (document.hidden) return;
+    const s = slides[on];
+    const { length } = await load(s);
+    // Someone about to press a button must not find another show under the mouse.
+    const busy = s.node.querySelector(".who").matches(":hover, :focus-within");
+    if (slides.length > 1 && !busy && shown >= Math.min(2, length)) return go((on + 1) % slides.length);
+    shown++;
+    change(s);
+  }
+  let timer;
+  const restart = () => {
+    clearInterval(timer);
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) timer = setInterval(tick, ART_TIME);
+  };
+  go(0);
+  restart();
+  return box;
+}
+// With nothing to continue, the top is for what everybody is watching these days.
+async function popularSlides() {
+  const { shows } = await api(`/api/browse?${new URLSearchParams({ trending: true, page: 1 })}`);
+  const top = [];
+  for (const s of shows) { // one season of each
+    if (!top.some((t) => s.meta.title.startsWith(t.meta.title) || t.meta.title.startsWith(s.meta.title))) top.push(s);
+    if (top.length === 5) break;
+  }
+  return top.map(({ malId, meta }, i) => {
+    const show = { malId, meta, title: meta.title, eps: {} };
+    const facts = [`#${i + 1} popular right now`, meta.total && !meta.movie ? countEpisodes(meta.total) : ""].filter(Boolean).join(", ");
+    const open = button("primary", `See ${meta.title}`, () => { location.hash = `#/show/${malId}`; }, icon("play"), meta.movie ? "See movie" : "See episodes");
+    return { show, node: hero({ ...show, noArt: true }, facts, null, open) };
+  });
+}
+
+function playButton(id, show, next) {
+  const text = `${next.time ? "Continue" : "Watch"} episode ${next.ep}${next.time ? ` from ${clock(next.time)}` : ""}`;
+  return button("primary", text, () => continueShow(id, show), icon("play"), text);
+}
+
+// A show in Continue watching: one with an episode to play, or up to date and waiting for the next.
+function showCard([id, show, next]) {
+  const href = `#/anime/${id}`;
+  const { meta } = show;
+  const art = meta?.banner ? [el("img", { className: "art", src: meta.banner, alt: "", loading: "lazy" })] : [];
+  const name = el("h3", {}, el("a", { href, textContent: show.title }));
+  if (!next) {
+    return tinted(el("article", {}, ...art, el("a", { className: "pic", href, ariaLabel: show.title }, cover(show)),
+      el("div", {}, name, el("small", { textContent: `Up to date. Episode ${meta.next.episode}:` }), el("strong", { textContent: airsText(meta.next) }))), meta);
+  }
+  const verb = `${next.time ? "Continue" : "Watch"} ${show.title}`;
+  const play = () => continueShow(id, show);
+  return tinted(el("article", { className: "ready" }, ...art,
+    button("pic", verb, play, cover(show)),
+    el("div", {}, name, el("strong", { textContent: episodeOf(next, meta) }),
+      el("small", { textContent: next.time ? `Stopped at ${clock(next.time)}` : "Ready to watch" }), ...(next.time ? [bar(next)] : [])),
+    button("go", verb, play, icon("play"))), meta);
+}
+
+// What the page on screen was drawn from, to tell when it is out of date.
+let drawnState = null;
+const watchedState = (shows) => JSON.stringify(Object.entries(shows).map(([id, s]) => [id, s.last, s.eps, s.meta?.next?.episode]));
+
+async function renderHome() {
+  const here = location.hash;
+  const { mpv, canImport, shows } = await api("/api/library");
+  if (location.hash !== here) return;
+  drawnState = watchedState(shows);
+  view.className = "full";
+  const recent = el("section", { className: "panel", hidden: true });
+  if (mpv) {
+    // Everything not finished, the last watched on top. Below it come the shows with an episode
+    // to play, then the ones up to date, the soonest to air first.
+    const airsAt = ([, show, next]) => (next ? 0 : show.meta.next.airingAt);
+    const watching = Object.entries(shows)
+      .map(([id, show]) => [id, show, upNext(show)])
+      .filter(([, show, next]) => next || show.meta?.next)
+      .sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+    // The top takes turns between the last three. Then all of them stay in the list too, to be
+    // found without waiting for their turn.
+    const slides = watching.slice(0, 3).map(([id, show, next]) => {
+      const line = next ? `${episodeOf(next, show.meta)}, ${progressText(next)}` : `Up to date. Episode ${show.meta.next.episode}: ${airsText(show.meta.next)}`;
+      return { show, node: hero({ ...show, noArt: true }, line, next, ...(next ? [playButton(id, show, next)] : []), el("a", { href: `#/anime/${id}`, textContent: "All episodes", className: "button" })) };
+    });
+    const rest = watching.length > 1 ? [...watching] : [];
+    rest.sort((a, b) => airsAt(a) - airsAt(b));
+    const top = [];
+    if (!slides.length) {
+      if (!view.children.length) view.append(skeleton());
+      slides.push(...await popularSlides().catch(() => []));
+      if (location.hash !== here) return;
+    }
+    if (slides.length) top.push(stage(slides));
+    if (rest.length || !slides.length) {
+      top.push(el("section", { className: "panel" }, el("div", { className: "head" }, heading("clock", "Continue watching", rest.length)),
+        rest.length ? el("div", { className: "cards" }, ...rest.map(showCard)) : el("p", { className: "status", textContent: "Nothing to continue. Search for a show to start." })));
+    }
+    // Importing is only useful before there is a list, so nothing else links to it.
+    if (canImport && !Object.keys(shows).length) top.push(el("section", {}, el("a", { href: "#/import", className: "more", textContent: "Import from MyAnimeList and ani-cli" })));
+    view.replaceChildren(...top, recent);
+  } else {
+    // The phone plays in the browser and keeps its own history.
+    const ids = Object.keys(lastEp).filter((id) => titles[id]);
+    view.replaceChildren(el("section", { className: "panel" }, el("div", { className: "head" }, heading("clock", "Continue watching")), ids.length
+      ? el("ul", { className: "list" }, ...ids.map((id) => el("li", {}, el("a", { href: `#/anime/${id}` }, titles[id], el("small", { textContent: `Last: episode ${lastEp[id]}` })))))
+      : el("p", { className: "status", textContent: "Search for a show to start." })), recent);
+  }
+  // Comes from AniList, so the rest of the page does not wait for it.
+  const season = await api(`/api/browse?${browseQuery({ ...seasonAt(0), tags: [] }, 1)}`).catch(() => null);
+  if (!season?.shows.length) return;
+  recent.hidden = false;
+  recent.append(
+    el("div", { className: "head" }, heading("calendar", "This season"), el("a", { href: "#/season", className: "more", textContent: "See all" })),
+    posterRow(season.shows.filter((s) => !s.meta.movie)));
+}
+
+async function renderImport() {
+  view.replaceChildren(el("h1", { textContent: "Import" }), el("p", { className: "status", textContent: "Reading MyAnimeList and ani-cli..." }));
+  const here = location.hash;
+  const { user, shows, opened, missing } = await api("/api/import");
+  if (location.hash !== here) return;
+  const rows = [];
+  const row = (show, checked, note) => {
+    const check = el("input", { type: "checkbox", checked });
+    const count = el("input", { type: "number", min: 0, max: show.meta?.out ?? 9999, value: show.watched, ariaLabel: `Episodes watched of ${show.title}` });
+    rows.push({ show, check, count });
+    return el("li", {}, el("label", {}, check, cover(show), el("span", {}, show.title, el("small", { textContent: note }))), el("span", { className: "count" }, "Watched ", count));
+  };
+  const source = (s) => [s.mal !== null && `MyAnimeList: ${s.mal}`, s.aniCli !== null && `ani-cli: opened ${s.aniCli}`].filter(Boolean).join(", ");
+  shows.sort((a, b) => (b.aniCli !== null) - (a.aniCli !== null));
+  const main = shows.map((s) => row(s, true, source(s)));
+  const extra = opened.map((s) => row({ ...s, watched: 0 }, false, "ani-cli: opened 1"));
+  const button = el("button", { className: "primary", textContent: "Import selected" });
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    const items = rows.filter((r) => r.check.checked).map((r) => ({ id: r.show.id, title: r.show.title, watched: Number(r.count.value) }));
+    try {
+      const { gone } = await api("/api/import", { method: "POST", body: JSON.stringify(items) });
+      if (gone.length) notify(`No longer on the provider: ${gone.join(", ")}.`);
+      location.hash = "#/";
+    } catch (err) {
+      button.disabled = false;
+      notify(err.message);
+    }
+  });
+  view.replaceChildren(
+    el("h1", { textContent: "Import" }),
+    el("p", { className: "status", textContent: "Check the shows to add and how many episodes you watched. ani-cli only knows which episode you opened, so that one is not counted. Where the lists disagree, the higher number is filled in." }),
+    ...(user ? [] : [el("p", { className: "status error", textContent: "No MyAnimeList user set in .data/config.json, so only ani-cli was read." })]),
+    main.length ? el("ul", { className: "import" }, ...main) : el("p", { className: "status", textContent: "Nothing new to import." }),
+    ...(missing.length ? [el("p", { className: "status", textContent: `Not found on the provider: ${missing.join(", ")}.` })] : []),
+    ...(extra.length ? [el("details", {}, el("summary", { textContent: `Only episode 1 opened in ani-cli (${extra.length})` }), el("ul", { className: "import" }, ...extra))] : []),
+    button);
+}
+
+// One show, opened by its provider id (#/anime/) or its MyAnimeList id (#/show/).
+let opened = null; // { hash, show, extras }: drawing again after a click needs only the progress
+async function renderShow(query) {
+  const here = location.hash;
+  if (opened?.hash !== here) {
+    view.className = "";
+    view.replaceChildren(el("p", { className: "status", textContent: "Loading..." }));
+    const show = await api(`/api/show?${new URLSearchParams(query)}`);
+    if (location.hash !== here) return;
+    opened = { hash: here, show };
+  }
+  const { mpv, shows } = await api("/api/progress");
+  if (location.hash !== here) return;
+  drawnState = watchedState(shows);
+  const { id, malId, meta, episodes: list } = opened.show;
+  const title = opened.show.title ?? titles[id] ?? meta?.title ?? id;
+  if (id) {
+    episodeCache[id] = list;
+    titles[id] = title;
+    remember("titles", titles);
+  }
+  const show = { last: null, eps: {}, ...shows[id], title, meta };
+  const next = mpv && list.length ? upNext(show) : null;
+  const facts = [meta?.studio, meta?.start?.year, meta?.total && countEpisodes(meta.total)].filter(Boolean).join(" · ");
+  const state = meta?.out === 0 ? premiere(meta.start) : !list.length ? "Not matched automatically." : mpv && !next ? "You are up to date." : null;
+
+  const grid = el("div", { className: "episodes wide" });
+  if (mpv) {
+    grid.append(...list.map((e) => episodeTile(id, title, e, show, next)));
+    const from = Math.floor(Number(list.at(-1)?.ep ?? 0)) + 1;
+    for (let n = from; n <= (meta?.total ?? 0); n++) {
+      const note = meta.next?.episode === n ? `Airs ${airDate(meta.next)}` : "Not out yet";
+      grid.append(el("div", { className: "tile" }, el("button", { className: "play", disabled: true }, ...tileParts(n, note))));
+    }
+  } else {
+    grid.append(...list.map(({ ep }) => el("div", { className: `tile${ep === lastEp[id] ? " next" : ""}` },
+      el("a", { className: "play", href: `#/watch/${id}/${ep}` }, ...tileParts(ep, ep === lastEp[id] ? "Last watched" : "")))));
+  }
+  const synopsis = new DOMParser().parseFromString(meta?.synopsis ?? "", "text/html").body.textContent.trim();
+  const similar = el("section", { className: "panel", hidden: true });
+  view.className = "full";
+  view.replaceChildren(
+    hero(show, facts, next, ...(next ? [playButton(id, show, next)] : []), ...(state ? [el("strong", { textContent: state })] : []),
+      // The provider sometimes files a show under another id; its own search still finds it.
+      ...(!list.length && meta?.out !== 0 ? [el("a", { href: `#/search/${encodeURIComponent(title)}`, className: "button", textContent: "Search for it by name" })] : [])),
+    el("div", { className: "split" },
+      ...(synopsis ? [el("section", { className: "panel about" }, el("div", { className: "head" }, heading("info", "About")), el("p", { className: "synopsis", textContent: synopsis }))] : []),
+      ...(grid.children.length ? [el("section", { className: "panel" }, el("div", { className: "head" }, heading("list", "Episodes", list.length)), grid)] : [])),
+    similar);
+
+  // The pictures and the recommendations come from other sites, so the page does not wait for them.
+  if (malId && !opened.extras) {
+    const extras = await api(`/api/extras?malId=${malId}`).catch(() => null);
+    if (location.hash !== here || !extras) return;
+    opened.extras = extras;
+  }
+  if (!opened.extras) return;
+  const { episodes, similar: like } = opened.extras;
+  for (const tile of document.querySelectorAll(".tile")) {
+    const info = episodes[tile.querySelector("b").textContent];
+    const image = info?.image ?? meta?.banner ?? meta?.cover;
+    if (image) tile.querySelector(".thumb").replaceChildren(el("img", { src: image, alt: "", loading: "lazy" }));
+    if (info?.title) tile.querySelector("em").textContent = info.title;
+  }
+  if (like.length) {
+    similar.hidden = false;
+    similar.replaceChildren(el("div", { className: "head" }, heading("spark", "More like this")), posterRow(like));
+  }
+}
+
+// The picture and the title are filled in later, by the number.
+const tileParts = (ep, note) => [el("div", { className: "thumb" }),
+  el("div", { className: "text" }, el("b", { textContent: ep }), el("em"), el("small", { textContent: note }))];
+
+function episodeTile(id, title, { ep, epId }, { eps }, next) {
+  const rec = eps[ep];
+  const isNext = next?.ep === Number(ep);
+  const note = rec?.done ? "Watched" : rec ? `Stopped at ${clock(rec.time)}` : isNext ? "Up next" : "";
+  const check = button("check", `${rec?.done ? "Unmark" : "Mark as watched up to"} episode ${ep}`, async () => {
+    try {
+      await api(`/api/mark?${new URLSearchParams({ id, title, ep, done: !rec?.done })}`, { method: "POST" });
+      route();
+    } catch (err) {
+      notify(err.message);
+    }
+  }, el("i", {}, icon("check")));
+  return el("div", { className: `tile${rec?.done ? " seen" : ""}${isNext ? " next" : ""}` },
+    button("play", `Play episode ${ep}`, () => playInMpv(id, title, { ep, epId }), ...tileParts(ep, note)), check);
+}
+
+// The server writes "line:X%,end" on every cue so its bottom edge sits at X% of the video.
+// Safari and Firefox honor the ",end" alignment. Chromium ignores it and would put the cue's
+// top at X%, so there the cues are drawn in an overlay this page positions itself.
+const NATIVE_CUE_ALIGN = "lineAlign" in (window.VTTCue?.prototype ?? {});
+const DEFAULT_BOTTOM = 95; // percent of the video height, for shows without an offset
+
+function attachSubtitles(player, video, url) {
+  const trackEl = el("track", { kind: "subtitles", srclang: "en", label: "English", src: url, default: NATIVE_CUE_ALIGN });
+  video.append(trackEl);
+  if (NATIVE_CUE_ALIGN) return null;
+
+  const track = trackEl.track;
+  const lines = el("div", { className: "lines" });
+  const overlay = el("div", { className: "subs" }, lines);
+  player.append(overlay);
+  // Native fullscreen would show the video element alone, without the overlay.
+  video.controlsList?.add("nofullscreen");
+
+  // Match the overlay to the picture inside the element (object-fit: contain letterboxes it).
+  const place = () => {
+    const vw = video.videoWidth || 16;
+    const vh = video.videoHeight || 9;
+    const r = video.getBoundingClientRect();
+    const p = player.getBoundingClientRect();
+    const scale = Math.min(r.width / vw, r.height / vh);
+    const w = vw * scale;
+    const h = vh * scale;
+    Object.assign(overlay.style, {
+      left: `${r.left - p.left + (r.width - w) / 2}px`,
+      top: `${r.top - p.top + (r.height - h) / 2}px`,
+      width: `${w}px`,
+      height: `${h}px`,
+      fontSize: `${h * 0.055}px`,
+    });
+  };
+  new ResizeObserver(place).observe(video);
+  video.addEventListener("loadedmetadata", place);
+
+  const draw = () => {
+    const cues = [...(track.activeCues ?? [])];
+    lines.replaceChildren(...cues.map((c) => el("div", {}, c.getCueAsHTML())));
+    const line = cues.find((c) => !c.snapToLines && typeof c.line === "number")?.line ?? DEFAULT_BOTTOM;
+    lines.style.bottom = `${100 - line}%`;
+  };
+  track.mode = "hidden"; // still loads cues and fires cuechange, but the browser draws nothing
+  track.addEventListener("cuechange", draw);
+  // If the video element still goes fullscreen on its own, fall back to native cues there.
+  document.addEventListener("fullscreenchange", () => {
+    if (video.isConnected) track.mode = document.fullscreenElement === video ? "showing" : "hidden";
+  });
+  return overlay;
+}
+
+async function enterFullscreen(player) {
+  await player.requestFullscreen();
+  await screen.orientation?.lock?.("landscape").catch(() => {});
+}
+
+async function renderWatch(id, ep) {
+  const title = titles[id] ?? id;
+  const video = el("video", { controls: true, playsInline: true, autoplay: true });
+  const player = el("div", { className: "player" }, video);
+  const status = el("p", { className: "status", textContent: "Loading video..." });
+  view.replaceChildren(player, el("h1", { textContent: `${title} · Episode ${ep}` }), status);
+  try {
+    const eps = await getEpisodes(id);
+    const index = eps.findIndex((e) => e.ep === ep);
+    if (index < 0) throw new Error(`Episode ${ep} not found.`);
+    const src = await api(`/api/source?epId=${eps[index].epId}&title=${encodeURIComponent(title)}`);
+
+    const overlay = src.subtitle ? attachSubtitles(player, video, src.subtitle) : null;
+    // hls.js everywhere it runs, the iPhone included (iOS 17.1+ through ManagedMediaSource).
+    // Safari's native HLS player is only the fallback: it loads this provider's playlists and
+    // then fails with error 4 without fetching a single segment.
+    if (window.Hls?.isSupported()) {
+      hls = new Hls();
+      hls.on(Hls.Events.ERROR, (_, data) => {
+        if (data.fatal) showError(new Error(`Playback error: ${data.details}`));
+      });
+      hls.loadSource(src.master);
+      hls.attachMedia(video);
+    } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      video.addEventListener("error", () => {
+        const e = video.error;
+        showError(new Error(`Playback error ${e?.code ?? "?"}: ${e?.message || "the player gave no details"}`));
+      });
+      video.src = src.master;
+    } else {
+      throw new Error("This browser cannot play HLS.");
+    }
+
+    lastEp[id] = ep;
+    remember("lastEp", lastEp);
+    const prev = eps[index - 1];
+    const next = eps[index + 1];
+    const navButton = (target, label) => {
+      const b = el("button", { textContent: label, disabled: !target });
+      b.addEventListener("click", () => { location.hash = `#/watch/${id}/${target.ep}`; });
+      return b;
+    };
+    const all = el("a", { className: "button", href: `#/anime/${id}`, textContent: "Episodes" });
+    const nav = el("div", { className: "nav" }, navButton(prev, "Previous"), all, navButton(next, "Next"));
+    status.replaceWith(nav);
+    if (overlay && player.requestFullscreen) {
+      const full = el("button", { className: "primary wide", textContent: "Fullscreen" });
+      full.addEventListener("click", () => enterFullscreen(player).catch((err) => showError(err)));
+      nav.before(full);
+    }
+    video.addEventListener("ended", () => { if (next) location.hash = `#/watch/${id}/${next.ep}`; });
+  } catch (err) {
+    status.remove();
+    showError(err);
+  }
+}
+
+function route() {
+  const here = location.hash;
+  const fail = (err) => { if (location.hash === here) showError(err); };
+  hls?.destroy();
+  hls = null;
+  const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  const page = { "": 0, latest: 1, popular: 2, season: 3, search: null, import: 0 }[parts[0]];
+  document.querySelectorAll("nav a").forEach((a, i) => a.classList.toggle("on", i === page));
+  if (parts[0] !== "search") searchForm.q.value = "";
+  if (parts[0] === "anime" && parts[1]) return renderShow({ id: parts[1] }).catch(fail);
+  if (parts[0] === "show" && parts[1]) return renderShow({ malId: parts[1] }).catch(fail);
+  if (parts[0] === "latest") return renderLatest(parts[1] ?? "1").catch(fail);
+  if (parts[0] === "popular") return renderPopular();
+  if (parts[0] === "season") {
+    if (!parts[2]) return location.replace(browseHash(seasonAt(0)));
+    const tags = (location.hash.split("/")[4] ?? "").split(",").filter(Boolean).map(decodeURIComponent);
+    return renderBrowse({ year: parts[1], season: parts[2], tags }).catch(fail);
+  }
+  if (parts[0] === "search" && parts[1]) return renderSearch(parts[1]).catch(fail);
+  // The home keeps its class while it loads again, or the page would shrink for a moment.
+  if (parts[0]) view.className = "";
+  if (parts[0] === "watch" && parts[1] && parts[2]) return renderWatch(parts[1], parts[2]);
+  if (parts[0] === "import") return renderImport().catch(fail);
+  return renderHome().catch(fail);
+}
+
+// Installed copies: offers the new version, and loads the page again once it is running.
+const updateBox = document.getElementById("update");
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function offerUpdate() {
+  const { current, version } = await api("/api/update");
+  if (!version) return;
+  const [text, start] = updateBox.children;
+  updateBox.title = `Version ${version}`;
+  updateBox.hidden = false;
+  start.addEventListener("click", async () => {
+    start.hidden = true;
+    text.textContent = "Downloading update";
+    const timer = setInterval(async () => {
+      const { percent } = await api("/api/update").catch(() => ({}));
+      if (percent) text.textContent = `Downloading update ${percent}%`;
+    }, 700);
+    try {
+      const res = await fetch("/api/update", { method: "POST" }).catch(() => null); // null: the installer already ended the server
+      if (res && !res.ok) throw new Error(await res.text());
+      clearInterval(timer);
+      await wait(700); // for an answer still on its way
+      text.textContent = "Installing update";
+      for (let i = 0; i < 90; i++) {
+        await wait(1000);
+        const now = await api("/api/update").catch(() => null);
+        if (now && now.current !== current) return location.reload();
+      }
+      throw new Error("The update did not finish. Close anichip and open it again.");
+    } catch (err) {
+      clearInterval(timer);
+      notify(err.message, true);
+      text.textContent = "New update available";
+      start.hidden = false;
+    }
+  });
+}
+offerUpdate().catch(() => {}); // offline, or no answer: asks again the next time it opens
+
+// Over the art of a show the menu has no background until the page moves.
+const atTop = () => document.body.classList.toggle("top", scrollY < 30);
+window.addEventListener("scroll", atTop, { passive: true });
+atTop();
+
+window.addEventListener("hashchange", () => {
+  clearTimeout(typing);
+  opened = null;
+  scrollTo(0, 0);
+  route();
+});
+// Coming back from mpv: show the new position. Only when something changed, because the click that
+// brings the window to the front would hit a page being replaced and do nothing.
+window.addEventListener("focus", async () => {
+  if (!/^(#\/?$|$|#\/(anime|show)\/)/.test(location.hash)) return;
+  const here = location.hash;
+  const now = await api("/api/library").catch(() => null);
+  if (now && location.hash === here && watchedState(now.shows) !== drawnState) route();
+});
+route();

@@ -1,0 +1,395 @@
+// What to continue watching: details of each show from AniList, and the import from
+// MyAnimeList and the ani-cli history.
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { REFRESH, keep, put } from "./cache.mjs";
+import { persist, progress } from "./mpv.mjs";
+import { DATA } from "./paths.mjs";
+import { episodes, malId, search } from "./provider.mjs";
+
+const CONFIG = join(DATA, "config.json");
+const HISTORY = join(homedir(), ".local", "state", "ani-cli", "ani-hsts");
+export const canImport = () => existsSync(CONFIG) || existsSync(HISTORY);
+const WATCHING = 1; // MyAnimeList status codes
+const COMPLETED = 2;
+const DROPPED = 4;
+
+const FIELDS = `idMal format title { english romaji } synonyms coverImage { extraLarge color } genres bannerImage episodes status
+  description averageScore startDate { year month day } studios(isMain: true) { nodes { name } }
+  nextAiringEpisode { episode airingAt }`;
+
+async function anilistData(query, variables) {
+  const res = await fetch("https://graphql.anilist.co", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query, variables }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (res.status === 429) throw new Error("AniList is busy. Try again in a minute.");
+  if (!res.ok) throw new Error(`AniList answered HTTP ${res.status}`);
+  return (await res.json()).data;
+}
+const anilist = async (query, variables) => (await anilistData(query, variables)).Page.media;
+
+// Episodes already out; null when AniList does not know.
+function released(m) {
+  if (m.nextAiringEpisode) return m.nextAiringEpisode.episode - 1;
+  return { FINISHED: m.episodes, NOT_YET_RELEASED: 0 }[m.status] ?? null;
+}
+
+const toMeta = (m) => ({
+  title: m.title.english ?? m.title.romaji,
+  romaji: m.title.romaji,
+  movie: m.format === "MOVIE",
+  synonyms: m.synonyms,
+  cover: m.coverImage.extraLarge,
+  color: m.coverImage.color, // the main one of the cover
+  genres: m.genres.filter((g) => g !== "Hentai"),
+  banner: m.bannerImage,
+  out: released(m),
+  total: m.episodes,
+  next: m.nextAiringEpisode,
+  start: m.startDate,
+  studio: m.studios.nodes[0]?.name ?? null,
+  score: m.averageScore,
+  synopsis: m.description,
+});
+
+// Returns a Map of MAL id -> meta.
+async function details(malIds) {
+  const found = new Map();
+  for (let page = 1; (page - 1) * 50 < malIds.length; page++) {
+    const media = await anilist(
+      `query ($ids: [Int], $page: Int) { Page(page: $page, perPage: 50) { media(idMal_in: $ids, type: ANIME) { ${FIELDS} } } }`,
+      { ids: malIds, page },
+    );
+    for (const m of media) found.set(m.idMal, toMeta(m));
+  }
+  return found;
+}
+
+// Every genre and tag of AniList, adult ones aside. The two are separate lists there.
+const tagLists = () => keep("tags", async () => {
+  const data = await anilistData("{ GenreCollection MediaTagCollection { name isAdult } }");
+  return {
+    genres: data.GenreCollection.filter((g) => g !== "Hentai"),
+    tags: data.MediaTagCollection.filter((t) => !t.isAdult).map((t) => t.name),
+  };
+});
+export async function allTags() {
+  const { genres, tags } = await tagLists();
+  return [...genres, ...tags].sort((a, b) => a.localeCompare(b));
+}
+
+// Shows matching every filter, the most popular first, 50 a page. All filters are optional.
+//   trending: order by how much people are watching and talking about it these days instead
+//   year: 1940 and on; season: "winter", "spring", "summer" or "fall"
+//   upcoming: only what has not premiered yet; tags: a show must have all of them
+export async function browse({ year, season, upcoming, trending, tags = [], page = 1 }) {
+  const lists = tags.length ? await tagLists() : null;
+  const unknown = tags.filter((t) => !lists.genres.includes(t) && !lists.tags.includes(t));
+  if (unknown.length) throw new Error(`Unknown tag: ${unknown.join(", ")}`);
+  const genres = tags.filter((t) => lists.genres.includes(t));
+  const others = tags.filter((t) => !lists.genres.includes(t));
+  // AniList reads a null filter as "equal to nothing", so only the used ones go in the query.
+  const filters = [
+    year && `seasonYear: ${Number(year)}`,
+    ["winter", "spring", "summer", "fall"].includes(season) && `season: ${season.toUpperCase()}`,
+    upcoming && "status: NOT_YET_RELEASED",
+    genres.length && `genre_in: ${JSON.stringify(genres)}`,
+    // People vote how well a tag fits; under half it is a passing detail of the show.
+    others.length && `tag_in: ${JSON.stringify(others)}, minimumTagRank: 50`,
+  ].filter(Boolean).join(", ");
+  const sort = trending ? "TRENDING_DESC" : "POPULARITY_DESC";
+  return keep(`browse ${sort} ${filters} ${page}`, async () => {
+    const { Page } = await anilistData(`{ Page(page: ${Number(page)}, perPage: 50) { pageInfo { hasNextPage }
+      media(type: ANIME, isAdult: false, format_in: [TV, ONA, MOVIE], sort: ${sort}, ${filters}) { ${FIELDS} } } }`);
+    const shows = Page.media.filter((m) => m.idMal).map((m) => ({ malId: m.idMal, meta: toMeta(m) }));
+    for (const s of shows) put(s.malId, s.meta);
+    return { shows, more: Page.pageInfo.hasNextPage };
+  });
+}
+
+// Shows with an episode out in the last `days`, the most popular first. Each show comes once:
+// { malId, meta, episode, airedAt } of its newest episode, and the count it had in that time.
+// With `fresh` it waits for the newest list instead of giving the saved one.
+export const latest = (days, fresh = false) => keep(`latest ${days}`, async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const page = (n) => `p${n}: Page(page: ${n}, perPage: 50) { pageInfo { hasNextPage }
+    airingSchedules(airingAt_greater: ${now - days * 86400}, airingAt_lesser: ${now}, sort: TIME_DESC) {
+      episode airingAt media { isAdult popularity ${FIELDS} } } }`;
+  const shows = new Map();
+  // AniList allows 30 pages a minute, so ask at once only for about what the period needs.
+  let size = { 1: 1, 7: 3, 30: 9 }[days];
+  for (let first = 1, more = true; more; first += size, size = 2) {
+    const numbers = Array.from({ length: size }, (_, i) => first + i);
+    const pages = Object.values(await anilistData(`{ ${numbers.map(page).join(" ")} }`));
+    for (const { episode, airingAt, media } of pages.flatMap((p) => p.airingSchedules)) {
+      if (!media.idMal || media.isAdult) continue;
+      const s = shows.get(media.idMal);
+      if (!s) shows.set(media.idMal, { malId: media.idMal, meta: toMeta(media), episode, airedAt: airingAt, count: 1, popularity: media.popularity });
+      else {
+        s.count++;
+        if (airingAt === s.airedAt) s.episode = Math.max(s.episode, episode); // a whole season at once
+      }
+    }
+    more = pages.at(-1).pageInfo.hasNextPage;
+  }
+  for (const s of shows.values()) put(s.malId, s.meta);
+  return [...shows.values()].sort((a, b) => b.popularity - a.popularity).slice(0, 100);
+}, days === 30 ? 6 * 60 * 60 * 1000 : REFRESH, fresh);
+
+// Fetches what the tabs open with before anyone asks. Only what got old is really fetched.
+export async function warm() {
+  const now = new Date();
+  const season = ["winter", "spring", "summer", "fall"][Math.floor(now.getMonth() / 3)];
+  const lists = [() => latest(1), () => latest(7), () => browse({ trending: true }),
+    () => browse({ year: now.getFullYear(), season }), allTags, () => latest(30)];
+  for (const load of lists) await load().catch((err) => console.error(`warm: ${err.message}`));
+}
+
+// Search by any name of a show. The provider knows the English and the romanized names; AniList
+// adds the original ones (Japanese, Chinese, Korean) and other spellings. Returns provider results
+// ({ id, title, ... }) and, for shows only AniList matched, { malId, meta }.
+const plain = (text) => (text ?? "").toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+// Same show, other spelling: "Da Wang Rao Ming 2nd Season" and "Dawang Raoming 2".
+const loose = (text) => plain(text).replace(/\bseason (\d+)\b|\b(\d+)(?:st|nd|rd|th) season\b/g, "$1$2").replace(/ /g, "");
+export async function searchShows(query) {
+  const byName = keep(`search ${plain(query)}`, async () => {
+    const media = await anilist(
+      `query ($q: String) { Page(perPage: 20) { media(search: $q, type: ANIME, isAdult: false, sort: SEARCH_MATCH) { ${FIELDS} } } }`,
+      { q: query },
+    );
+    return media.filter((m) => m.idMal).map((m) => ({ malId: m.idMal, meta: toMeta(m) }));
+  }).catch((err) => {
+    console.error(err.message);
+    return [];
+  });
+  const [found, named] = await Promise.all([search(query), byName]);
+  for (const s of named) put(s.malId, s.meta);
+
+  const words = plain(query).split(" ");
+  const fits = (r) => [r.title, r.romaji].some((t) => words.every((w) => plain(t).includes(w)));
+  const merged = named.map((s) => {
+    const names = [s.meta.title, s.meta.romaji, ...s.meta.synonyms].map(loose);
+    return found.find((r) => names.includes(loose(r.title)) || (r.romaji && names.includes(loose(r.romaji)))) ?? s;
+  });
+  // The provider answers something even when nothing fits, so its loose results go last.
+  return [...new Set([...found.filter(fits), ...merged, ...found])];
+}
+
+// One show, by its provider id or its MAL id: { id, title, malId, meta, episodes }.
+// The provider id is null when the show is not out yet or the provider does not have it.
+export async function show({ id = null, malId: mal = null }) {
+  let title = progress[id]?.title ?? null;
+  mal ??= progress[id]?.malId ?? (await malId(id));
+  const meta = mal
+    ? await keep(mal, async () => (await details([mal])).get(mal) ?? null).catch((err) => {
+        console.error(err.message);
+        return progress[id]?.meta ?? null;
+      })
+    : null;
+  if (!id && meta && meta.out !== 0) {
+    const saved = Object.entries(progress).find(([, s]) => s.malId === mal);
+    const found = saved ? { id: saved[0], title: saved[1].title } : await findOnProvider(mal, meta);
+    if (found) ({ id, title } = found);
+  }
+  return { id, title, malId: mal, meta, episodes: id ? await episodes(id) : [] };
+}
+
+async function aniZip(mal) {
+  const res = await fetch(`https://api.ani.zip/mappings?mal_id=${mal}`, { signal: AbortSignal.timeout(15000) });
+  if (res.status === 404) return {};
+  if (!res.ok) throw new Error(`ani.zip answered HTTP ${res.status}`);
+  return res.json();
+}
+
+// Promotional art made to be a background, 1280 pixels wide or more: the best liked ones on the
+// page TheTVDB has for the series, or the single one ani.zip knows. New shows may have only one.
+export const backdrops = (mal) => keep(`backdrops ${mal}`, async () => {
+  const { mappings, images = [] } = await aniZip(mal);
+  const known = images.filter((i) => i.coverType === "Fanart").map((i) => i.url);
+  if (!mappings?.thetvdb_id) return known;
+  try {
+    const res = await fetch(`https://thetvdb.com/dereferrer/series/${mappings.thetvdb_id}`, { signal: AbortSignal.timeout(15000) });
+    if (!res.ok) throw new Error(`TheTVDB answered HTTP ${res.status}`);
+    const found = (await res.text()).match(/https:\/\/artworks\.thetvdb\.com\/banners\/[\w/.-]*(?:backgrounds|fanart)\/[\w/.-]+\.(?:jpg|png)/g) ?? [];
+    return [...new Set([...known, ...found.filter((url) => !/_t\.\w+$/.test(url))])].slice(0, 6); // _t: small copies
+  } catch (err) {
+    console.error(`backdrops of ${mal}: ${err.message}`);
+    return known;
+  }
+}, 24 * 60 * 60 * 1000);
+
+// What the show page adds once it is open: a picture and the title of each episode, from ani.zip,
+// and the shows AniList users recommend to who liked this one. Either may come back empty.
+export async function extras(mal) {
+  const orEmpty = (empty) => (err) => {
+    console.error(`extras of ${mal}: ${err.message}`);
+    return empty;
+  };
+  const pictures = keep(`pictures ${mal}`, async () => {
+    const list = Object.entries((await aniZip(mal)).episodes ?? {});
+    return Object.fromEntries(list.map(([ep, e]) => [ep, { image: e.image ?? null, title: e.title?.en?.replaceAll("`", "'") ?? null }]));
+  });
+  const similar = keep(`similar ${mal}`, async () => {
+    const [media] = await anilist(
+      `query ($ids: [Int]) { Page { media(idMal_in: $ids, type: ANIME) { genres recommendations(sort: RATING_DESC, perPage: 25) {
+        nodes { rating mediaRecommendation { type isAdult ${FIELDS} } } } } } }`,
+      { ids: [mal] },
+    );
+    const shows = (media?.recommendations.nodes ?? [])
+      .filter(({ rating, mediaRecommendation: m }) => rating > 0 && m?.idMal && m.type === "ANIME" && !m.isAdult)
+      .slice(0, 12)
+      .map(({ mediaRecommendation: m }) => ({ malId: m.idMal, meta: toMeta(m) }));
+    for (const s of shows) put(s.malId, s.meta);
+    if (shows.length || !media?.genres.length) return shows;
+    // Nobody recommends anything for a show that is not out yet: the popular ones of its genres.
+    const alike = await browse({ tags: media.genres.filter((g) => g !== "Hentai").slice(0, 3) });
+    return alike.shows.filter((s) => s.malId !== mal).slice(0, 12);
+  });
+  return { episodes: await pictures.catch(orEmpty({})), similar: await similar.catch(orEmpty([])) };
+}
+
+// Marks episodes as watched up to and including `ep`, or, with done false, takes the mark off
+// `ep` and everything after it.
+export async function mark({ id, title, ep, done }) {
+  const list = (await episodes(id)).map((e) => e.ep);
+  const at = list.indexOf(ep);
+  if (at < 0) throw new Error(`Episode ${ep} not found.`);
+  const eps = progress[id]?.eps ?? {};
+  if (done) {
+    for (const e of list.slice(0, at + 1)) eps[e] = { time: 0, duration: 0, ...eps[e], done: true };
+  } else {
+    for (const e of list.slice(at)) delete eps[e];
+  }
+  const last = done ? ep : (list.slice(0, at).findLast((e) => eps[e]) ?? null);
+  if (last === null) delete progress[id];
+  else progress[id] = { ...progress[id], title, eps, last, updatedAt: Date.now() };
+  persist();
+}
+
+// The saved shows with fresh details. When AniList is down the last known ones are used.
+let refreshedAt = 0;
+export async function library() {
+  const shows = Object.entries(progress);
+  const missing = shows.filter(([, s]) => s.malId === undefined);
+  await Promise.all(missing.map(async ([id, s]) => {
+    try { s.malId = await malId(id); } catch (err) { console.error(`${id}: ${err.message}`); }
+  }));
+  const ids = shows.map(([, s]) => s.malId).filter(Boolean);
+  if (ids.length && (missing.length || Date.now() - refreshedAt > REFRESH)) {
+    try {
+      const found = await details(ids);
+      for (const [, s] of shows) s.meta = found.get(s.malId) ?? s.meta;
+      refreshedAt = Date.now();
+      persist();
+    } catch (err) {
+      console.error(err.message);
+    }
+  }
+  return progress;
+}
+
+async function malList(user) {
+  const list = [];
+  for (;;) {
+    const res = await fetch(`https://myanimelist.net/animelist/${encodeURIComponent(user)}/load.json?status=7&offset=${list.length}`, {
+      headers: { "User-Agent": "Mozilla/5.0" },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) throw new Error(`MyAnimeList answered HTTP ${res.status}`);
+    const page = await res.json();
+    list.push(...page);
+    if (page.length < 300) return list;
+  }
+}
+
+function aniCliHistory() {
+  if (!existsSync(HISTORY)) return [];
+  return readFileSync(HISTORY, "utf8").split(/\r?\n/).filter(Boolean).map((line) => {
+    const [ep, id, title] = line.split("\t");
+    return { id, title, ep: Number(ep) };
+  });
+}
+
+// The provider's entry for a MAL id, by title. The id in the video address confirms the match.
+async function findOnProvider(id, meta) {
+  for (const title of new Set([meta.title, meta.romaji, ...meta.synonyms.filter((t) => /^[\x20-\x7e]+$/.test(t)).slice(0, 3)])) {
+    for (const { id: found, title: name } of (await search(title)).slice(0, 3)) {
+      if ((await malId(found)) === id) return { id: found, title: name };
+    }
+  }
+  return null;
+}
+
+// The provider renumbers its shows now and then, which leaves old history entries pointing at
+// nothing. Those are looked up again by their exact title; null when that fails too.
+async function resolveEntry(h) {
+  const id = await malId(h.id);
+  if (id) return { ...h, malId: id };
+  const same = (await search(h.title)).find((r) => r.title.toLowerCase() === h.title.toLowerCase());
+  const found = same && (await malId(same.id));
+  return found ? { ...h, id: same.id, malId: found } : null;
+}
+
+// Everything the import can offer. Nothing is saved until the person confirms.
+//   shows: from the MAL "Watching" list, or past episode 1 in ani-cli
+//   opened: only episode 1 opened in ani-cli, which includes downloads made for other uses
+//   missing: titles on the MAL list that the provider does not seem to have
+export async function importOptions() {
+  const user = existsSync(CONFIG) ? JSON.parse(readFileSync(CONFIG, "utf8")).malUser : null;
+  const [mal, history] = await Promise.all([user ? malList(user) : [], aniCliHistory()]);
+  const status = new Map(mal.map((m) => [m.anime_id, m.status]));
+  const fresh = history.filter((h) => !progress[h.id]);
+  const resolved = await Promise.all(fresh.filter((h) => h.ep > 1).map(resolveEntry));
+  const started = resolved.filter((h) => h && !progress[h.id]);
+  const watching = mal.filter((m) => m.status === WATCHING && !Object.values(progress).some((s) => s.malId === m.anime_id));
+  const metas = await details([...new Set([...started.map((h) => h.malId), ...watching.map((m) => m.anime_id)])].filter(Boolean));
+
+  const shows = started
+    .filter((h) => ![COMPLETED, DROPPED].includes(status.get(h.malId)))
+    .map((h) => ({ id: h.id, title: h.title, malId: h.malId, aniCli: h.ep, mal: null }));
+  const missing = [];
+  await Promise.all(watching.map(async (m) => {
+    let show = shows.find((s) => s.malId === m.anime_id);
+    if (!show) {
+      const meta = metas.get(m.anime_id);
+      const r = meta && (await findOnProvider(m.anime_id, meta));
+      if (!r) return missing.push(meta?.title ?? String(m.anime_title));
+      show = { ...r, malId: m.anime_id, aniCli: history.find((h) => h.id === r.id)?.ep ?? null };
+      shows.push(show);
+    }
+    show.mal = m.num_watched_episodes;
+  }));
+  for (const s of shows) {
+    s.meta = metas.get(s.malId) ?? null;
+    // ani-cli notes an episode when it opens, so only the ones before it count as watched.
+    s.watched = Math.max(s.mal ?? 0, (s.aniCli ?? 1) - 1);
+  }
+  const listed = new Set(shows.map((s) => s.id));
+  return {
+    user,
+    shows: shows.filter((s) => !s.meta?.out || s.watched < s.meta.out || s.meta.next),
+    opened: fresh.filter((h) => h.ep === 1 && !listed.has(h.id)).map(({ id, title }) => ({ id, title })),
+    missing,
+  };
+}
+
+// items: [{ id, title, watched }], first one shown first. Shows already saved are left alone.
+// Returns the titles that have no episodes on the provider anymore, which are not saved.
+export async function importShows(items) {
+  const now = Date.now();
+  const gone = [];
+  await Promise.all(items.map(async ({ id, title, watched }, i) => {
+    if (progress[id]) return;
+    const list = await episodes(id);
+    if (!list.length) return gone.push(title);
+    const seen = list.filter((e) => Number(e.ep) <= watched);
+    const eps = Object.fromEntries(seen.map((e) => [e.ep, { time: 0, duration: 0, done: true }]));
+    progress[id] = { title, eps, last: seen.at(-1)?.ep ?? null, updatedAt: now - i };
+  }));
+  persist();
+  return gone;
+}

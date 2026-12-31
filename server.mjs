@@ -1,0 +1,244 @@
+// Private anime player for the phone. Serves the UI, a small JSON API on top of
+// provider.mjs, and a proxy for the HLS playlists, segments and subtitles.
+//
+// Everything the player loads goes through this server: the playlist host refuses requests
+// without the embed site as Referer, and the segment CDN refuses any foreign Origin header,
+// which a browser always sends on the cross-origin requests hls.js makes.
+import { createServer } from "node:http";
+import { Readable } from "node:stream";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { networkInterfaces } from "node:os";
+import { extname, join } from "node:path";
+import { allTags, backdrops, browse, canImport, extras, importOptions, importShows, latest, library, mark, searchShows, show, warm } from "./library.mjs";
+import { play, progress } from "./mpv.mjs";
+import { DATA, ROOT } from "./paths.mjs";
+import { check, update } from "./update.mjs";
+import { UA, episodes, fetchText, source } from "./provider.mjs";
+
+const PORT = Number(process.env.PORT ?? 8787);
+// Local only by default; `--lan` opens it to the other devices on the network.
+const HOST = process.env.HOST ?? (process.argv.includes("--lan") ? "0.0.0.0" : "127.0.0.1");
+const SECRET_FILE = join(DATA, "secret");
+const COOKIE = "ani_session";
+const ONE_YEAR = 60 * 60 * 24 * 365;
+
+// The secret is both the login key and the HMAC key for session and media tokens.
+function loadSecret() {
+  if (!existsSync(SECRET_FILE)) writeFileSync(SECRET_FILE, randomBytes(24).toString("hex"));
+  return readFileSync(SECRET_FILE, "utf8").trim();
+}
+const SECRET = loadSecret();
+const hmac = (value) => createHmac("sha256", SECRET).update(value).digest("base64url");
+const SESSION_VALUE = hmac("session-v1");
+const SESSION_COOKIE = { "Set-Cookie": `${COOKIE}=${SESSION_VALUE}; Max-Age=${ONE_YEAR}; Path=/; HttpOnly; SameSite=Lax` };
+
+// Vertical position of the subtitle bottom edge, in percent of the video height, for shows
+// with burned-in subtitles. Keys are exact titles from the search results.
+const SUBTITLE_LINES = JSON.parse(readFileSync(join(ROOT, "subtitle-lines.json"), "utf8"));
+
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+function hasSession(req) {
+  const cookies = Object.fromEntries(
+    (req.headers.cookie ?? "").split(";").map((c) => c.trim().split("=")).filter((p) => p.length === 2),
+  );
+  return safeEqual(cookies[COOKIE] ?? "", SESSION_VALUE);
+}
+
+// Media tokens carry what the proxy needs (upstream url, referer, subtitle line), signed so
+// the proxy only ever fetches what this server handed out.
+function signToken(payload) {
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  return `${body}.${hmac(body)}`;
+}
+function readToken(token) {
+  const [body, sig] = token.split(".");
+  if (!body || !sig || !safeEqual(sig, hmac(body))) return null;
+  return JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+}
+
+// Points every playlist entry at this proxy: nested playlists at /m/, binary data (segments,
+// keys, init sections) at /g/.
+function rewritePlaylist(text, baseUrl, referer) {
+  const isMaster = text.includes("#EXT-X-STREAM-INF");
+  const proxied = (uri) => {
+    const u = new URL(uri, baseUrl).href;
+    return isMaster ? `/m/${signToken({ u, r: referer })}` : `/g/${signToken({ u })}`;
+  };
+  // The provider declares a 10s target duration but has segments up to ~16s. The HLS spec
+  // requires the target to cover every segment, and Safari's native player refuses to play
+  // otherwise (hls.js does not care), so raise the target to the longest segment.
+  const longest = Math.max(0, ...[...text.matchAll(/^#EXTINF:([\d.]+)/gm)].map((m) => Number(m[1])));
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      if (line.startsWith("#EXT-X-TARGETDURATION:")) {
+        return `#EXT-X-TARGETDURATION:${Math.max(Number(line.split(":")[1]), Math.ceil(longest))}`;
+      }
+      if (!line || line.startsWith("#")) {
+        return line.replace(/URI="([^"]+)"/, (_, uri) => `URI="${proxied(uri)}"`);
+      }
+      return proxied(line);
+    })
+    .join("\n");
+}
+
+// Streams one segment from the CDN, passing Range through so seeking stays cheap.
+async function proxySegment(req, res, url) {
+  const abort = new AbortController();
+  res.on("close", () => abort.abort());
+  const headers = { "User-Agent": UA };
+  if (req.headers.range) headers.Range = req.headers.range;
+  const up = await fetch(url, { headers, signal: abort.signal });
+  const out = { "Content-Type": "video/mp2t", "Cache-Control": "private, max-age=3600", "Accept-Ranges": "bytes" };
+  for (const h of ["content-length", "content-range"]) {
+    if (up.headers.has(h)) out[h] = up.headers.get(h);
+  }
+  res.writeHead(up.status, out);
+  Readable.fromWeb(up.body).on("error", () => res.destroy()).pipe(res);
+}
+
+// Puts every cue's bottom edge at `line` percent, so it sits above burned-in subtitles.
+function positionCues(vtt, line) {
+  if (line == null) return vtt;
+  return vtt.replace(/^((?:\d+:)?\d+:\d+\.\d+\s+-->\s+(?:\d+:)?\d+:\d+\.\d+)[^\n\r]*/gm, `$1 line:${line}%,end`);
+}
+
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".ico": "image/x-icon" };
+const STATIC = {
+  "/": "public/index.html",
+  "/app.js": "public/app.js",
+  "/style.css": "public/style.css",
+  "/app.ico": "public/app.ico",
+  "/vendor/hls.min.js": "node_modules/hls.js/dist/hls.min.js",
+};
+
+function send(res, status, body, type = "text/plain; charset=utf-8", extra = {}) {
+  res.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store", ...extra });
+  res.end(body);
+}
+// mpv opens on this computer, so only a browser on it may ask for that. Tailscale forwards the
+// phone's requests from this machine too, but adds the forwarding header. The host check keeps
+// out websites that point their own name at 127.0.0.1.
+const isThisComputer = (req) =>
+  [`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(req.headers.host) &&
+  ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress) && !req.headers["x-forwarded-for"];
+const json = (res, data) => send(res, 200, JSON.stringify(data), "application/json");
+
+async function handle(req, res) {
+  const url = new URL(req.url, "http://localhost");
+  const path = url.pathname;
+
+  if (path === "/login") {
+    if (!safeEqual(url.searchParams.get("key") ?? "", SECRET)) return send(res, 403, "Wrong key.");
+    return send(res, 302, "", "text/plain", { ...SESSION_COOKIE, Location: "/" });
+  }
+
+  // Media routes are authorized by their signed token, so native players need no cookie.
+  if (path.startsWith("/m/") || path.startsWith("/s/") || path.startsWith("/g/")) {
+    const payload = readToken(path.slice(3));
+    if (!payload) return send(res, 403, "Bad token.");
+    if (path.startsWith("/g/")) return proxySegment(req, res, payload.u);
+    const text = await fetchText(payload.u, payload.r);
+    if (path.startsWith("/m/")) {
+      return send(res, 200, rewritePlaylist(text, payload.u, payload.r), "application/vnd.apple.mpegurl");
+    }
+    return send(res, 200, positionCues(text, payload.line), "text/vtt; charset=utf-8");
+  }
+
+  // No login on the computer itself: opening the page starts the session. The other requests
+  // still need its cookie, which a different site open in the browser cannot send.
+  if (path === "/" && isThisComputer(req)) {
+    return send(res, 200, readFileSync(join(ROOT, STATIC["/"])), MIME[".html"], SESSION_COOKIE);
+  }
+
+  if (!hasSession(req)) {
+    return send(res, 401, "Locked. Open the login link printed by the server once on this device.");
+  }
+
+  if (path === "/api/search") return json(res, await searchShows(url.searchParams.get("q") ?? ""));
+  if (path === "/api/episodes") return json(res, await episodes(url.searchParams.get("id") ?? ""));
+  if (path === "/api/source") {
+    const { master, referer, subtitle } = await source(url.searchParams.get("epId") ?? "");
+    const line = SUBTITLE_LINES[url.searchParams.get("title") ?? ""] ?? null;
+    return json(res, {
+      master: `/m/${signToken({ u: master, r: referer })}`,
+      subtitle: subtitle && `/s/${signToken({ u: subtitle, r: referer, line })}`,
+    });
+  }
+
+  if (path === "/api/progress") return json(res, { mpv: isThisComputer(req), shows: progress });
+  if (path === "/api/extras") return json(res, await extras(Number(url.searchParams.get("malId"))));
+  if (path === "/api/backdrops") return json(res, await backdrops(Number(url.searchParams.get("malId"))));
+  if (path === "/api/latest") {
+    const days = Number(url.searchParams.get("days"));
+    return json(res, await latest([1, 7, 30].includes(days) ? days : 1, url.searchParams.has("fresh")));
+  }
+  if (path === "/api/tags") return json(res, await allTags());
+  if (path === "/api/browse") {
+    const { year, season, upcoming, trending, page } = Object.fromEntries(url.searchParams);
+    return json(res, await browse({ year, season, upcoming, trending, page, tags: url.searchParams.getAll("tag") }));
+  }
+  if (path === "/api/show") {
+    const malId = Number(url.searchParams.get("malId")) || null;
+    return json(res, await show({ id: url.searchParams.get("id"), malId }));
+  }
+  if (path === "/api/mark" && req.method === "POST" && isThisComputer(req)) {
+    const { id, title, ep, done } = Object.fromEntries(url.searchParams);
+    await mark({ id, title, ep, done: done === "true" });
+    return json(res, {});
+  }
+  if (path === "/api/library") return json(res, { mpv: isThisComputer(req), canImport: canImport(), shows: isThisComputer(req) ? await library() : {} });
+  if (path === "/api/import" && isThisComputer(req)) {
+    if (req.method !== "POST") return json(res, await importOptions());
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    return json(res, { gone: await importShows(JSON.parse(body)) });
+  }
+  if (path === "/api/update" && isThisComputer(req)) {
+    if (req.method === "POST") await update();
+    return json(res, await check());
+  }
+  if (path === "/api/play" && req.method === "POST") {
+    if (!isThisComputer(req)) return send(res, 403, "mpv only opens from the computer itself.");
+    const { id, title, ep, epId } = Object.fromEntries(url.searchParams);
+    return json(res, await play(id, title, ep, epId));
+  }
+
+  const file = STATIC[path];
+  if (file) return send(res, 200, readFileSync(join(ROOT, file)), MIME[extname(file)]);
+  return send(res, 404, "Not found.");
+}
+
+// --verbose logs one line per request (no query strings, so the login key never shows).
+const VERBOSE = process.argv.includes("--verbose");
+
+createServer((req, res) => {
+  if (VERBOSE) {
+    const start = Date.now();
+    res.on("close", () => {
+      const ua = (req.headers["user-agent"] ?? "-").slice(0, 70);
+      const end = res.writableFinished ? "" : " (aborted)";
+      console.log(`${res.statusCode}${end} ${req.method} ${req.url.split("?")[0].slice(0, 28)} ${req.headers.range ?? ""} ${Date.now() - start}ms ${ua}`);
+    });
+  }
+  handle(req, res).catch((err) => {
+    console.error(`${req.method} ${req.url.slice(0, 80)}: ${err.message}`);
+    if (!res.headersSent) send(res, 502, err.message);
+  });
+}).listen(PORT, HOST, () => {
+  const lan = Object.values(networkInterfaces()).flat()
+    .filter((i) => i?.family === "IPv4" && !i.internal)
+    .map((i) => i.address);
+  const hosts = HOST === "0.0.0.0" ? lan : [HOST];
+  warm();
+  setInterval(warm, 10 * 60 * 1000);
+  console.log(`anichip listening on ${HOST}:${PORT}`);
+  console.log("Open one of these once on the phone to log in (keep it private):");
+  for (const h of hosts) console.log(`  http://${h}:${PORT}/login?key=${SECRET}`);
+});
