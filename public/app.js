@@ -526,8 +526,13 @@ document.getElementById("settings").addEventListener("beforetoggle", (e) => {
 
 const toast = document.getElementById("toast");
 let toastTimer;
-function notify(text, stay, act, label = "Undo") {
-  toast.replaceChildren(text, ...(act ? [button("act", label, () => { toast.hidden = true; act(); }, label)] : []));
+// With a show, it is a card of it: the cover, the name and under it what happened.
+function notify(text, stay, act, label = "Undo", show) {
+  const { cover, color } = show?.meta ?? {};
+  toast.classList.toggle("card", Boolean(show));
+  toast.style.setProperty("--tint", color ?? "#3a3a42");
+  const said = show ? [...(cover ? [el("img", { src: cover, alt: "" })] : []), el("span", {}, el("b", { textContent: nameOf(show) }), el("small", { textContent: text }))] : [text];
+  toast.replaceChildren(...said, ...(act ? [button("act", label, () => { toast.hidden = true; act(); }, label)] : []));
   toast.hidden = false;
   clearTimeout(toastTimer);
   if (!stay) toastTimer = setTimeout(() => { toast.hidden = true; }, act ? 9000 : 5000);
@@ -819,8 +824,7 @@ async function setState({ id, malId, mine }, state) {
   const was = noteOf({ id, malId }, mine).state;
   const say = (to) => change("/api/note", { ...(id && { id }), ...(malId && { malId }), state: to ?? "" });
   if (!(await say(state))) return;
-  const name = nameOf(mine);
-  notify(state ? `${name} is ${state}. Your place in it is kept.` : `${name} is not ${was} anymore.`, false, () => say(was));
+  notify(state ? STATES[state] : `Not ${was} anymore`, false, () => say(was), "Undo", mine);
 }
 
 // The score from 1 to 10, as ten stars.
@@ -833,8 +837,7 @@ function rate(show) {
   const { score: now } = noteOf(show, mine);
   const give = async (n) => {
     rateBox.close();
-    const name = nameOf(mine ?? { title });
-    if (await change("/api/note", { ...(id && { id }), ...(malId && { malId }), score: n })) notify(n ? `${name}: ${n} out of 10.` : `${name} has no score now.`);
+    if (await change("/api/note", { ...(id && { id }), ...(malId && { malId }), score: n })) notify(n ? `Your score: ${n} / 10` : "Score removed", false, null, "", look);
   };
   const meta = mine?.meta ?? (opened?.show.malId === malId ? opened?.show.meta : null);
   const look = mine ?? { title, meta };
@@ -910,10 +913,10 @@ async function markEpisode(id, title, ep, done) {
   const before = count();
   if (!(await change("/api/mark", { id, title, ep, done }))) return;
   const by = count() - before;
-  if (Math.abs(by) > 1) notify(by > 0 ? `${by} episodes marked as watched.` : `${-by} episodes are not watched anymore.`, false, () => change("/api/unmark", {}));
+  if (Math.abs(by) > 1) notify(by > 0 ? `${by} episodes marked as watched` : `${-by} episodes not watched anymore`, false, () => change("/api/unmark", {}), "Undo", shelf.shows[id] ?? { title });
 }
 async function forgetShow(id, show) {
-  if (await change("/api/forget", { id })) notify(`${nameOf(show)} is out of your history.`, false, () => change("/api/restore", { id }));
+  if (await change("/api/forget", { id })) notify("Out of your history", false, () => change("/api/restore", { id }), "Undo", show);
 }
 async function setFavorite({ id, malId, title }, on) {
   const asked = { on, ...(id && { id }), ...(malId && { malId }), ...(title && { title }) };

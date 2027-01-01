@@ -447,6 +447,14 @@ summary { padding: 12px 0; cursor: pointer; }
 #toast:has(button) { padding: 6px 6px 6px 18px; }
 #toast .act { min-height: 30px; margin-left: 14px; padding: 0 14px; border-radius: 8px; background: var(--fill-3); font-size: 14px; }
 #toast { position: fixed; left: 50%; bottom: 26px; z-index: 70; transform: translateX(-50%); margin: 0; width: max-content; max-width: 90vw; padding: 11px 18px; border-radius: 12px; background: var(--fill-2); box-shadow: 0 0 0 1px #ffffff17, 0 12px 32px #0000008c; font-weight: 500; }
+#toast.card { width: min(400px, 100vw - 24px); max-width: none; padding: 8px 12px 8px 8px; border-radius: 16px; background: linear-gradient(100deg, color-mix(in oklab, var(--tint) 34%, var(--fill)), var(--fill) 75%); animation: appear .18s ease-out; }
+#toast.card:not([hidden]) { display: flex; align-items: center; gap: 12px; }
+#toast.card img { flex: none; width: 40px; height: 56px; border-radius: 8px; object-fit: cover; }
+#toast.card span { display: grid; gap: 2px; flex: 1; min-width: 0; min-height: 44px; align-content: center; }
+#toast.card :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#toast.card b { font-size: 15px; font-weight: 600; }
+#toast.card small { color: var(--text-2); font-size: 13px; font-weight: 400; }
+#toast.card .act { flex: none; min-height: 36px; margin: 0; padding: 0 16px; border: 0; border-radius: 18px; background: #f5f5f724; font-weight: 600; }
 
 @media (max-width: 1000px) { .who { flex-wrap: wrap; } .who > div:nth-child(2) { flex-basis: 50%; } .stats { margin-left: 0; } }
 @media (max-width: 620px) {
