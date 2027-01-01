@@ -37,23 +37,30 @@ async function play(show, episode) {
   const found = await source(episode.epId);
   const subtitle = pick(found.subtitles, "English");
   if (subtitle) {
-    const vtt = await fetchText(subtitle.src, found.referer);
-    const track = document.createElement("track");
-    track.kind = "subtitles";
-    track.label = subtitle.lang;
-    track.src = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
-    track.default = true;
-    video.append(track);
+    // The video plays without them when they do not come.
+    const vtt = await fetchText(subtitle.src, found.referer).catch((err) => log(`subtitles: ${err.message}`));
+    if (vtt) {
+      const track = document.createElement("track");
+      track.kind = "subtitles";
+      track.label = subtitle.lang;
+      track.src = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
+      track.default = true;
+      video.append(track);
+    }
   }
+  video.addEventListener("playing", () => say(`${show.title}, episode ${episode.ep}`), { once: true });
+  watch(found.master, found.referer);
+}
+
+function watch(master, referer) {
   if (!Hls.isSupported()) throw new Error("This iPhone needs iOS 17.1 or newer.");
-  hls = new Hls({ loader: loaderFor(found.referer) });
+  hls = new Hls({ loader: loaderFor(referer) });
   hls.on(Hls.Events.ERROR, (_, data) => {
     log(`hls: ${data.type} ${data.details} ${data.response?.code ?? ""} ${data.error?.message ?? ""}`);
     if (data.fatal) say(`The video stopped: ${data.details} (${data.response?.code ?? data.error?.message ?? "no details"}).`);
   });
-  hls.loadSource(found.master);
+  hls.loadSource(master);
   hls.attachMedia(video);
-  video.addEventListener("playing", () => say(`${show.title}, episode ${episode.ep}`), { once: true });
 }
 
 const attempt = (work) => work.catch((err) => say(`It did not work: ${err.message}`));
@@ -99,7 +106,8 @@ form.addEventListener("submit", (event) => {
 
 // The build test: taps the first show and its first episode, and notes how the video goes.
 const test = new URLSearchParams(location.search).get("test");
-if (test) {
+if (test?.startsWith("https:")) watch(test, null);
+else if (test) {
   log(`ManagedMediaSource ${typeof ManagedMediaSource}, hls.js ${Hls.isSupported()}`);
   attempt(find(test).then(() => {
     list.firstElementChild.click();
@@ -109,5 +117,5 @@ if (test) {
       list.firstElementChild.click();
     }, 500);
   }));
-  setInterval(() => log(`time ${video.currentTime.toFixed(1)} size ${video.videoWidth}x${video.videoHeight} ready ${video.readyState} paused ${video.paused} cues ${video.textTracks[0]?.cues?.length ?? 0} error ${video.error?.code ?? "none"}`), 3000);
 }
+if (test) setInterval(() => log(`time ${video.currentTime.toFixed(1)} size ${video.videoWidth}x${video.videoHeight} ready ${video.readyState} paused ${video.paused} cues ${video.textTracks[0]?.cues?.length ?? 0} error ${video.error?.code ?? "none"}`), 3000);
