@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { DATA, MPV, ROOT } from "./paths.mjs";
 import { ask } from "./status.mjs";
 import { pick } from "./subtitles.mjs";
+import { fetchText } from "./provider.mjs";
 import { episodes, malId, source, subtitleText } from "./videos.mjs";
 
 const FILE = join(DATA, "progress.json");
@@ -58,25 +59,51 @@ function bestStream({ master, playlist, dub }) {
   return { video: video ?? master, audio };
 }
 
+// The text of a playlist for mpv to read from a file, which saves it opening the address twice. Null when it
+// has to be read from its address: it did not arrive, or goes on growing.
+// ffmpeg also skips a whole segment when jumping into it if its first picture is stamped a few frames before the
+// time the playlist gives it, and most are: it resumed up to 5s late, after downloading what it skipped. So all
+// of them start 0.2s earlier here, which the last one makes up for.
+async function readPlaylist(url, { referer, backup }) {
+  const text = await fetchText(url, referer, false, backup).catch(() => "");
+  const lengths = [...text.matchAll(/^#EXTINF:([\d.]+)/gm)].map((m) => Number(m[1]));
+  if (!text.includes("#EXT-X-ENDLIST") || lengths.length < 2) return null;
+  const early = lengths[0] > 1 ? 0.2 : 0;
+  let i = 0;
+  return text.split(/\r?\n/).map((line) => {
+    if (line.startsWith("#EXTINF:")) {
+      const length = lengths[i++] + (i === lengths.length ? early : i === 1 ? -early : 0);
+      return line.replace(/[\d.]+/, length.toFixed(6));
+    }
+    if (!line || line.startsWith("#")) return line.replace(/URI="([^"]+)"/, (_, uri) => `URI="${new URL(uri, url).href}"`);
+    return new URL(line, url).href;
+  }).join("\n");
+}
+// What to open for a playlist: the file, or the address without one.
+function playlistFile(name, url, text) {
+  if (!text) return url;
+  const file = join(DATA, `${name}.m3u8`);
+  writeFileSync(file, text);
+  return file;
+}
+
 const SUBS = join(DATA, "subs");
-// Saves the subtitles as "<language>.vtt", which is the name mpv lists them by, and returns the
-// files with the chosen one first. The others only make it if they arrive soon.
-async function saveSubtitles(file, chosen) {
-  const { subtitles } = file;
-  const texts = await Promise.all(subtitles.map(({ src }) => Promise.race([
-    subtitleText(src, file, false).catch(() => null),
-    ...(src === chosen.src ? [] : [new Promise((resolve) => setTimeout(resolve, 3000, null))]),
-  ])));
+// Saves a subtitle as "<language>.vtt", which is the name mpv lists it by.
+function saveSubtitle(lang, text) {
+  const file = join(SUBS, `${lang.replace(/[^\w ()-]/g, "")}.vtt`);
+  writeFileSync(file, text);
+  return file;
+}
+// Writes what was prepared for an episode: { video, audio, sub }, as mpv takes them.
+function put(file) {
   rmSync(SUBS, { recursive: true, force: true });
   mkdirSync(SUBS, { recursive: true });
-  const files = [];
-  subtitles.forEach(({ lang, src }, i) => {
-    const name = join(SUBS, `${lang.replace(/[^\w ()-]/g, "")}.vtt`);
-    if (texts[i]) writeFileSync(name, texts[i]);
-    if (src === chosen.src) files.unshift(texts[i] ? name : src);
-    else if (texts[i]) files.push(name);
-  });
-  return files;
+  const { subtitle, text } = file;
+  return {
+    video: playlistFile("video", file.video, file.videoList),
+    audio: file.audio && playlistFile("audio", file.audio, file.audioList),
+    sub: subtitle && (text ? saveSubtitle(subtitle.lang, text) : subtitle.src),
+  };
 }
 
 let current = null; // { quit, closed } of the open player
@@ -103,10 +130,30 @@ function openPipe(path, child) {
 async function prepare(epId, wanted, wantDub) {
   const file = await source(epId, wantDub);
   const { referer, times, dub, backup } = file;
+  const { video, audio } = bestStream(file);
   const subtitle = pick(file.subtitles, wanted);
-  const files = subtitle ? await saveSubtitles(file, subtitle) : [];
+  const textOf = ({ src }) => subtitleText(src, file, false).catch(() => null);
+  const [videoList, audioList, text] = await Promise.all([readPlaylist(video, file), audio && readPlaylist(audio, file), subtitle && textOf(subtitle)]);
   const headers = backup ? [`Origin: ${new URL(referer).origin}`] : [];
-  return { ...bestStream(file), files, referer, headers, times, dub, lang: subtitle?.lang ?? null };
+  // The other languages wait until the video is on screen.
+  const others = () => file.subtitles.filter((s) => s !== subtitle).map(async (s) => ({ lang: s.lang, text: await textOf(s) }));
+  return { video, audio, videoList, audioList, subtitle, text, others, referer, headers, times, dub, lang: subtitle?.lang ?? null };
+}
+// The episode most likely next, prepared before it is asked for. Only one, and not for long: the addresses expire.
+const READY_FOR = 5 * 60 * 1000;
+let ready = null; // { key, at, file }
+const isReady = (key) => ready?.key === key && Date.now() - ready.at < READY_FOR;
+export function getReady(...asked) {
+  const key = asked.join();
+  if (isReady(key)) return;
+  const file = prepare(...asked);
+  file.catch(() => {}); // the click tries again
+  ready = { key, at: Date.now(), file };
+}
+function prepared(...asked) {
+  const { file } = isReady(asked.join()) ? ready : {};
+  ready = null;
+  return file ? file.catch(() => prepare(...asked)) : prepare(...asked);
 }
 // English subtitles are off over English voices, until the person turns them on in the player.
 const silent = (file, wanted) => file.dub && (wanted ?? "English") === "English";
@@ -136,11 +183,12 @@ const mediaTitle = (title, ep) => `${title} Episode ${ep}`;
 // English dub. `restart` plays from the start an episode that was left in the middle. Resolves once the video is on screen, with the second it started from, the subtitle
 // language and if it is dubbed.
 export async function play(id, title, ep, epId, { wanted, name = title, dub: wantDub = false, restart = false }) {
-  const first = await prepare(epId, wanted, wantDub);
-  const { video, audio, files, referer, headers, times, lang, dub } = first;
+  const first = await prepared(epId, wanted, wantDub);
+  const { referer, headers, times, lang, dub } = first;
   // One player at a time. Waiting for the old one also gets its position saved.
   await stop();
 
+  const { video, audio, sub } = put(first);
   const start = restart ? 0 : startOf(id, ep);
   const path = `\\\\.\\pipe\\anichip-${process.pid}-${++count}`;
   const child = spawn(MPV, [
@@ -149,11 +197,14 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
     `--referrer=${referer}`,
     ...headers.map((header) => `--http-header-fields=${header}`),
     ...(audio ? [`--audio-file=${audio}`] : []),
-    ...files.map((file) => `--sub-file=${file}`),
-    ...(files.length ? [`--sid=${silent(first, wanted) ? "no" : 1}`] : []),
+    ...(sub ? [`--sub-file=${sub}`, `--sid=${silent(first, wanted) ? "no" : 1}`] : []),
     `--force-media-title=${mediaTitle(title, ep)}`,
     `--start=${start}`,
     "--force-window=immediate",
+    // For the playlists in files: the addresses in them may be opened, and kept in the cache as from the internet.
+    "--demuxer-lavf-o-append=protocol_whitelist=file,http,https,tcp,tls,crypto,data",
+    "--cache=yes",
+    "--demuxer-lavf-analyzeduration=0.5", // enough to know the picture and the sound of these, in place of 5s
     "--",
     video,
   ], { stdio: "ignore" });
@@ -212,15 +263,13 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
     let opened = silent(first, wanted) ? null : lang; // the subtitles it was opened with, and the ones on screen now
     let shown = null;
     let switching = false; // from the order to open it until mpv starts on it
+    const language = () => (shown && shown !== opened ? shown : wanted); // another one picked in the player is the one to go on with
     const openNext = async () => {
       const to = next;
       try {
-        // Another language picked in the player is the one to go on with.
-        if (shown && shown !== opened) {
-          keepSubs ||= !opened;
-          wanted = shown;
-        }
-        const file = await prepare(to.epId, wanted, wantDub);
+        if (shown && shown !== opened) keepSubs ||= !opened;
+        wanted = language();
+        const file = await prepared(to.epId, wanted, wantDub);
         const noSubs = silent(file, wanted) && !keepSubs;
         opened = noSubs ? null : file.lang;
         store();
@@ -232,11 +281,13 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
         send("unobserve_property", 3);
         send("set_property", "referrer", file.referer);
         send("set_property", "http-header-fields", file.headers);
-        send("set_property", "audio-files", file.audio ? [file.audio] : []);
-        send("set_property", "sub-files", file.files);
+        const { video, audio, sub } = put(file);
+        others = file.others;
+        send("set_property", "audio-files", audio ? [audio] : []);
+        send("set_property", "sub-files", sub ? [sub] : []);
         send("set_property", "force-media-title", mediaTitle(title, ep));
         send("set_property", "start", String(startOf(id, ep)));
-        send("loadfile", file.video, "replace", -1, file.files.length ? `sid=${noSubs ? "no" : 1}` : "");
+        send("loadfile", video, "replace", -1, sub ? `sid=${noSubs ? "no" : 1}` : "");
         send("set_property", "pause", false);
         send("script-message", "anichip-next", "");
         if (wantDub && !file.dub) send("show-text", NO_DUB(ep), 5000);
@@ -246,6 +297,19 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
       } catch {
         send("show-text", `Episode ${to.ep} did not open. Try again in a minute.`, 5000);
         send("script-message", "anichip-next", to.ep);
+      }
+    };
+
+    // Once an episode is on screen: the subtitles in the other languages, in their order.
+    let others = first.others;
+    const addOthers = async () => {
+      const of = ep;
+      const texts = others();
+      others = null;
+      for (const found of texts) {
+        const { lang, text } = await found;
+        if (ep !== of || current !== me) return;
+        if (text) send("sub-add", saveSubtitle(lang, text), "auto");
       }
     };
 
@@ -268,7 +332,11 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
         if (msg.event !== "property-change" || switching || typeof msg.data !== "number") continue;
         if (msg.id === 1) time = msg.data;
         else duration = msg.data;
-        if (time !== null && duration) resolve();
+        if (time === null || !duration) continue;
+        resolve();
+        if (others) addOthers().catch(() => {});
+        // A minute before the ending, when the next one may be asked for.
+        if (next && next.ep !== ep && time > doneAt(duration, ending) - 60) getReady(next.epId, language(), wantDub);
       }
     });
   }));

@@ -132,13 +132,13 @@ export function savedEpisodes(id) {
 export async function source(epId, dub = false) {
   const [, own, number] = epId.match(/^spare:(.+):([\d.]+)$/) ?? [];
   if (own) return spare.source(own, number, dub);
+  const place = places.get(epId);
   return either(["site", "video"], async () => {
-    const file = await site.source(epId, dub);
+    const file = await site.source(epId, dub, place && { mal: knownMal(place.id), ep: place.ep });
     const playlist = await site.fetchText(file.master, file.referer);
     if (!playlist.startsWith("#EXTM3U")) throw new Error("No playlist at the address of the video");
     return { ...file, playlist };
   }, async () => {
-    const place = places.get(epId);
     if (!place) throw new Error(`Episode ${epId} was not listed.`);
     return spare.source((await onSpare(place.id)).id, place.ep, dub);
   });

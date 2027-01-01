@@ -57,6 +57,7 @@ const ROUTES = {
     await favorite({ ...q, malId: Number(q.malId) || null, on: q.on === "true" });
     return favorites;
   },
+  play: () => ({}), // the PC gets the next episode ready; the player here is in phone.js
   update: () => ({}), // a new version is installed from the PC
 };
 
