@@ -137,7 +137,8 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
   func signedIn(_ url: URL) {
     guard ready else { return signIn = url }
     signIn = nil
-    Task { _ = try? await page.callAsyncJavaScript("signedIn(address)", arguments: ["address": url.absoluteString], contentWorld: .page) }
+    guard let address = try? JSONEncoder().encode([url.absoluteString]) else { return }
+    page.evaluateJavaScript("signedIn(...\(String(decoding: address, as: UTF8.self))); 0")
   }
 
   private func note(_ text: String) {
