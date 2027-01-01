@@ -18,7 +18,10 @@ Free and open source. No account, no ads in the app, nothing else to install.
 
 1. **[Download](https://github.com/RafaelChipitelli/anichip/releases/latest/download/anichip-setup.exe)** the installer and open it.
 2. If Windows says **"Windows protected your PC"**, click **More info**, then **Run anyway**. It says that about every installer without a paid certificate, and this is a free project.
-3. Open **anichip** from the desktop, find a show and click an episode.
+3. Click **Install**, then **Finish**. The video player comes with it, and it needs no administrator password.
+4. Find a show and click an episode.
+
+<div align="center"><img src="images/installer.png" width="520" alt="The installer, with the folder, the steps and the Install button"></div>
 
 It works on Windows 10 and 11 (64-bit) and updates itself when you click **Update now**.
 
@@ -102,7 +105,14 @@ Wait a minute and try again, since the video site may be down. New episodes can 
 <details>
 <summary><b>The update does not show up</b></summary>
 
-Close the app and open it again. You can also download the installer from this page and open it: it offers **Update**, or **Repair** when you already have that version and a file is broken. Your list stays as it is.
+Close the app and open it again. You can also download the installer from this page and open it: it finds your anichip and offers **Update**. Your list stays as it is.
+
+</details>
+
+<details>
+<summary><b>The app stopped opening</b></summary>
+
+Download the installer from this page and open it. When you already have the same version, it offers **Repair**, which puts every file back in place. Your list stays as it is.
 
 </details>
 
