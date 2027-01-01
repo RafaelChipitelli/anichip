@@ -28,7 +28,7 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
     config.mediaTypesRequiringUserActionForPlayback = []
     config.preferences.javaScriptCanOpenWindowsAutomatically = true // the links to other sites are looked up first
     config.setURLSchemeHandler(Files(), forURLScheme: "anichip")
-    for name in ["save", "player", "log"] { config.userContentController.add(self, name: name) }
+    for name in ["save", "player", "awake", "log"] { config.userContentController.add(self, name: name) }
     page = WKWebView(frame: .zero, configuration: config)
     page.isOpaque = false
     page.backgroundColor = UIColor(red: 0.043, green: 0.043, blue: 0.047, alpha: 1)
@@ -54,7 +54,7 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
   private func setPlaying(_ on: Bool) {
     playing = on
     page.allowsBackForwardNavigationGestures = !on
-    UIApplication.shared.isIdleTimerDisabled = on
+    if !on { UIApplication.shared.isIdleTimerDisabled = false }
     setNeedsStatusBarAppearanceUpdate()
     setNeedsUpdateOfHomeIndicatorAutoHidden()
     setNeedsUpdateOfSupportedInterfaceOrientations()
@@ -64,6 +64,7 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
   func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
     switch message.name {
     case "player": setPlaying(message.body as? Bool ?? false)
+    case "awake": UIApplication.shared.isIdleTimerDisabled = message.body as? Bool ?? false // only while it plays
     case "save":
       guard let file = message.body as? [String: String], let name = file["name"], let text = file["text"] else { return }
       Saved.write(name, text)

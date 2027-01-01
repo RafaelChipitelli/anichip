@@ -3,7 +3,8 @@
 
 // The address, in the app, of something on another site.
 const via = (url, { headers, method, body } = {}) =>
-  `/fetch?${new URLSearchParams({ u: url, ...(headers && { h: JSON.stringify(headers) }), ...(method && { m: method }), ...(body && { b: body }) })}`;
+  `/fetch?${new URLSearchParams({ u: url, ...(headers && { h: JSON.stringify(headers) }), ...(method && { m: method }), ...(body && { b: body }) })}`
+    .replaceAll("+", "%20"); // the app does not read a plus as a space
 const tell = (name, body) => window.webkit?.messageHandlers[name]?.postMessage(body);
 
 const ownFetch = window.fetch.bind(window);
@@ -19,7 +20,7 @@ const engine = (async () => {
 })();
 window.fetch = async (url, options = {}) => {
   const address = String(url);
-  if (address.startsWith("/api/")) return (await engine).default(new URL(address, location.href), options.method ?? "GET");
+  if (address.startsWith("/api/")) return (await engine).default(new URL(address, location.href), options.method ?? "GET", options.body);
   if (!/^https?:/.test(address) || address.startsWith(`${location.origin}/`)) return ownFetch(url, options);
   // The check of the connection is the one Windows uses, which has no https. Apple has its own.
   const safe = address.startsWith("http:") ? "https://www.apple.com/library/test/success.html" : address;

@@ -11,7 +11,7 @@ mkdir -p "$app"
 xcrun -sdk "$sdk" swiftc -O -parse-as-library -target "$target" App.swift -o "$app/anichip"
 # The pages and what is behind them are the ones of the PC; www/ has only what is different here.
 cp -R ../public "$app/www"
-cp ../{library,cache,provider,status,subtitles}.mjs ../subtitle-lines.json ../node_modules/hls.js/dist/hls.min.js "$app/www/"
+cp ../{library,cache,provider,status,subtitles,sync}.mjs ../subtitle-lines.json ../node_modules/hls.js/dist/hls.min.js "$app/www/"
 cp -R www/. "$app/www/"
 sed "s/PLATFORM/$platform/" Info.plist > "$app/Info.plist"
 for scale in 2 3; do

@@ -12,7 +12,7 @@ const ROOT = join(HERE, "..");
 const DATA = process.env.DATA ?? join(ROOT, ".data", "iphone");
 mkdirSync(DATA, { recursive: true });
 const TYPES = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
-const SHARED = ["library.mjs", "cache.mjs", "provider.mjs", "status.mjs", "subtitles.mjs", "subtitle-lines.json"]; // as in build.sh
+const SHARED = ["library.mjs", "cache.mjs", "provider.mjs", "status.mjs", "subtitles.mjs", "sync.mjs", "subtitle-lines.json"]; // as in build.sh
 
 function find(name) {
   if (name === "hls.min.js") return createRequire(import.meta.url).resolve("hls.js/dist/hls.min.js");
@@ -36,7 +36,7 @@ for (const folder of [join(HERE, "www"), join(ROOT, "public"), ROOT]) {
   });
 }
 
-createServer(async (req, res) => {
+createServer({ maxHeaderSize: 8e6 }, async (req, res) => { // what is sent to other sites comes in the address
   const url = new URL(req.url, "http://localhost");
   const send = (status, type, body) => { res.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store" }); res.end(body); };
   try {

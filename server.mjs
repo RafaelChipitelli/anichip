@@ -277,7 +277,7 @@ createServer((req, res) => {
   warm();
   setInterval(warm, 10 * 60 * 1000);
   sync();
-  setInterval(syncChanges, 3 * 60 * 1000);
+  setInterval(syncChanges, 60 * 1000);
   console.log(`anichip listening on ${HOST}:${PORT}`);
   console.log("Open one of these once on the phone to log in (keep it private):");
   for (const h of hosts) console.log(`  http://${h}:${PORT}/login?key=${SECRET}`);

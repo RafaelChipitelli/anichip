@@ -24,7 +24,8 @@ export function save(id, title, ep, time, duration) {
 }
 export function startOf(id, ep) {
   const saved = progress[id]?.eps[ep];
-  return saved && !saved.done ? saved.time : 0;
+  // Watched already counts before the end, and what is left of it is not lost; a finished one starts again.
+  return saved && saved.time < saved.duration - 90 ? saved.time : 0;
 }
 
 // The times the site does not have may be on AniSkip: { op, ed }, each [from, to, length of the video].

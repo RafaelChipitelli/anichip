@@ -68,6 +68,7 @@ const PLAYER_ICONS = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   pause: '<path d="M6.5 5h3.5v14H6.5zM14 5h3.5v14H14z" fill="currentColor" stroke="none"/>',
   play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>',
+  next: '<path d="M6 5v14l10-7z" fill="currentColor"/><path d="M19 5v14"/>',
   subtitles: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 15h1.5M11 15h6M7 11.5h6M15.5 11.5h1.5"/>',
 };
 // "rewind-backward-10" and "rewind-forward-10" of Tabler Icons (MIT)
@@ -112,7 +113,8 @@ async function openPlayer(id, title, first, restart) {
   const { UA, explain, fetchText, missingTimes, pick: choose, save, source, startOf } = await engine;
   const dubWanted = wantsDub(id);
   let wanted = subsBox.value; // the language to open episodes with; another one picked here stays until it closes
-  let keepSubs = false; // turned on by the person over a dub
+  let chose = false; // subtitles picked here, which stay as they are for the next episodes
+  let failed = false; // "Try again" is on screen
   let episode = first;
   let next = null;
   let file = null; // what source() answered
@@ -128,6 +130,7 @@ async function openPlayer(id, title, first, restart) {
   const message = el("p", { className: "message" });
   const name = el("b", { textContent: pickName(title, originals[id]) });
   const number = el("small");
+  const nextButton = button("", "Next episode", () => load(next), playerIcon("next"));
   const subsName = el("span");
   const subsButton = button("subs-button", "Subtitles", () => openList(), playerIcon("subtitles"), subsName);
   const playPause = button("big", "Pause", () => toggle(), playerIcon("pause"));
@@ -141,9 +144,9 @@ async function openPlayer(id, title, first, restart) {
   const actions = el("div", { className: "actions" });
   const list = el("div", { className: "sheet", hidden: true });
   const box = el("div", { id: "player" }, video, el("div", { className: "dim" }), el("div", { className: "picture" }, lines),
-    el("div", { className: "up" }, button("", "Close", () => close(), playerIcon("close")), el("div", {}, name, number), subsButton),
-    el("div", { className: "middle" }, button("", "Back 10 seconds", () => jump(-JUMP), playerIcon("back")), playPause,
-      button("", "Forward 10 seconds", () => jump(JUMP), playerIcon("forward"))),
+    el("div", { className: "up" }, button("", "Close", () => close(), playerIcon("close")), el("div", {}, name, number), nextButton, subsButton),
+    el("div", { className: "middle" }, button("", "Back 10 seconds", () => { jump(-JUMP); wake(); }, playerIcon("back")), playPause,
+      button("", "Forward 10 seconds", () => { jump(JUMP); wake(); }, playerIcon("forward"))),
     message, actions, el("div", { className: "down" }, now, slider, length), list);
   document.body.append(box);
   document.documentElement.classList.add("playing");
@@ -165,13 +168,14 @@ async function openPlayer(id, title, first, restart) {
     else video.pause();
     wake();
   };
-  const jump = (by) => {
-    video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + by));
-    wake();
-  };
+  const jump = (by) => { video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + by)); };
 
   // One tap shows or hides the controls, two on a side go back or forward.
-  let tapped = { at: 0, x: 0 };
+  // Two taps do not bring the controls: a number on that side says how far it went.
+  let tapped = { at: 0, side: 0, by: 0 };
+  const quiet = () => performance.now() - tapped.at < 1500 && tapped.by;
+  const far = el("p", { className: "far", hidden: true });
+  box.append(far);
   box.addEventListener("click", (e) => {
     if (!list.hidden) {
       if (!list.contains(e.target) && !subsButton.contains(e.target)) { list.hidden = true; wake(); }
@@ -181,11 +185,19 @@ async function openPlayer(id, title, first, restart) {
     const at = performance.now();
     const side = (e.clientX - innerWidth / 2) / innerWidth; // -.5 to .5
     if (at - tapped.at < 320 && Math.abs(side) > 0.15 && side * tapped.side > 0) {
-      tapped = { at, side };
-      return jump(Math.sign(side) * JUMP);
+      const by = Math.sign(side) * JUMP;
+      if (!tapped.by) wake(tapped.awake); // as it was before the first tap
+      tapped = { ...tapped, at, by: tapped.by + by };
+      jump(by);
+      far.textContent = `${by > 0 ? "+" : "−"}${Math.abs(tapped.by)}`;
+      far.className = `far ${by > 0 ? "right" : "left"}`;
+      far.hidden = false;
+      clearTimeout(far.timer);
+      far.timer = setTimeout(() => { far.hidden = true; }, 700);
+      return;
     }
-    tapped = { at, side };
-    wake(!box.classList.contains("awake"));
+    tapped = { at, side, by: 0, awake: box.classList.contains("awake") };
+    wake(!tapped.awake);
   });
 
   const partOf = (e) => {
@@ -214,6 +226,7 @@ async function openPlayer(id, title, first, restart) {
     box.classList.toggle("stuck", Boolean(text));
   };
   const fail = (text) => {
+    failed = true;
     say(text, button("", "Try again", () => load(episode, video.currentTime || undefined), "Try again"));
     wake();
   };
@@ -245,6 +258,7 @@ async function openPlayer(id, title, first, restart) {
       lines.replaceChildren(...showing.map((c) => el("div", { className: c.top ? "top" : "" }, el("span", {}, new VTTCue(0, 1, c.text).getCueAsHTML()))));
     }
 
+    nextButton.hidden = !next;
     // Skip and next, when it is their time.
     const playing = (which) => {
       const t = times[which];
@@ -294,8 +308,8 @@ async function openPlayer(id, title, first, restart) {
       const on = (sub?.lang ?? null) === lang;
       return button(on ? "on" : "", text, () => {
         list.hidden = true;
-        if (sub) wanted = sub.lang;
-        keepSubs = Boolean(sub);
+        wanted = sub?.lang ?? null;
+        chose = true;
         useSubtitles(sub, turn);
         wake();
       }, ...(on ? [icon("check")] : []), el("span", { textContent: text }));
@@ -330,6 +344,7 @@ async function openPlayer(id, title, first, restart) {
     stream?.destroy();
     stream = null;
     retries = 0;
+    failed = false;
     [episode, next, file, times, cues, lang] = [entry, null, null, {}, [], null];
     number.textContent = `Episode ${entry.ep}`;
     showLang();
@@ -339,10 +354,10 @@ async function openPlayer(id, title, first, restart) {
       const found = entry.test ?? (await source(entry.epId, dubWanted));
       if (mine !== turn) return;
       file = found;
-      const silent = file.dub && wanted === "English" && !keepSubs; // English subtitles are off over English voices
-      const subtitle = choose(file.subtitles, wanted);
+      const silent = file.dub && wanted === "English" && !chose; // English subtitles are off over English voices
+      const subtitle = wanted && choose(file.subtitles, wanted);
       useSubtitles(silent ? null : subtitle, mine);
-      const missing = dubWanted && !file.dub ? noDub(entry.ep) : wanted === subsBox.value && missingSubtitles(subtitle?.lang);
+      const missing = dubWanted && !file.dub ? noDub(entry.ep) : !chose && missingSubtitles(subtitle?.lang);
       if (missing) hint(missing);
       lines.style.setProperty("--line", `${100 - (subtitleLines[title] ?? 95)}%`);
       watch(from ?? startOf(id, entry.ep));
@@ -374,7 +389,7 @@ async function openPlayer(id, title, first, restart) {
       if (!data.fatal || mine !== stream) return;
       if (retries++ < 2) {
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR) return mine.recoverMediaError();
-        if (!/manifest/i.test(data.details)) return setTimeout(() => mine === stream && mine.startLoad(), 1500);
+        if (!/manifest/i.test(data.details)) return setTimeout(() => mine === stream && mine.startLoad(video.currentTime || start || -1), 1500);
       }
       fail("The video stopped.");
     });
@@ -387,12 +402,14 @@ async function openPlayer(id, title, first, restart) {
     stream.attachMedia(video);
     video.play().catch(() => {}); // refused without a tap: the button is there
   }
-  video.addEventListener("playing", () => { retries = 0; say(""); wake(); });
-  video.addEventListener("waiting", () => { if (stream && !video.ended) say("Loading..."); });
-  video.addEventListener("seeked", () => { if (video.readyState > 2) say(""); });
-  video.addEventListener("canplay", () => say(""));
-  video.addEventListener("pause", () => { store(); wake(); });
-  video.addEventListener("ended", () => wake());
+  const loading = (on) => { if (!failed) say(on ? "Loading..." : ""); };
+  video.addEventListener("playing", () => { retries = 0; loading(false); if (!quiet()) wake(); tell("awake", true); });
+  video.addEventListener("waiting", () => { if (stream && !video.ended) loading(true); });
+  video.addEventListener("seeked", () => { if (video.readyState > 2) loading(false); });
+  video.addEventListener("canplay", () => loading(false));
+  // The screen may go dark by itself while nothing plays.
+  video.addEventListener("pause", () => { store(); wake(); tell("awake", false); });
+  video.addEventListener("ended", () => { wake(); tell("awake", false); });
 
   function close() {
     store();
@@ -426,6 +443,9 @@ if (testVideo) {
     const video = document.querySelector("#player video");
     tell("log", `${location.hash} ${view.innerText.length} letters, ${view.querySelectorAll("img").length} images${video ? `, video ${video.currentTime.toFixed(1)} ${video.videoWidth}x${video.videoHeight}, subtitle "${document.querySelector("#player .lines").textContent}"` : ""}, screen ${innerWidth}x${innerHeight}`);
   }, 3000);
+  // A whole history goes to GitHub in one request (sync.mjs). Without a key the answer is 401 or 404.
+  setTimeout(() => fetch("https://api.github.com/repos/x/y/contents/z", { method: "PUT", body: "+".repeat(400000) })
+    .then((r) => tell("log", `large request: ${r.status}`), (err) => tell("log", `large request: ${err}`)), 8000);
   setTimeout(() => { location.hash = "#/show/52991"; }, 20000);
   setTimeout(() => openPlayer("test-1", "Test video", { ep: "1", test: { master: testVideo, referer: null, dub: false, times: { op: [2, 60] },
     subtitles: [{ lang: "English", src: "https://raw.githubusercontent.com/RafaelChipitelli/anichip/iphone-test/iphone/test.vtt" }] } }), 40000);
