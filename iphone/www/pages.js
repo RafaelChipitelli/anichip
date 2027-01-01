@@ -108,6 +108,8 @@ new MutationObserver((changes) => {
       for (const img of node.matches(".hero .art") ? [node] : node.querySelectorAll(".hero .art")) place(img);
       for (const grid of node.querySelectorAll(".episodes")) cut(grid);
       if (node.matches("#view > .hero")) {
+        const bar = node.querySelector(":scope > .bar");
+        if (bar) node.querySelector(".sites")?.before(bar); // right under the button that goes on from there
         const { malId } = showOf(node);
         if (malId) largerArt(node, malId);
       }

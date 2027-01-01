@@ -76,6 +76,7 @@ main.full { padding: 16px var(--gutter) 28px; gap: 22px; }
 .hero .row > button, .hero .row > .button { min-height: 44px; }
 /* The other sites about the show have a line of their own, below when it airs or the button that plays it. */
 .hero .row > strong { flex: 1 0 100%; text-align: center; }
+.hero .row > .bar { flex: 1 0 100%; margin: 6px 0; }
 .hero .row .sites:nth-child(n) { flex: 1 0 100%; justify-content: center; gap: 22px; margin: 8px 0 0; }
 .hero .row .sites img { display: block; width: 48px; height: 48px; border-radius: 12px; }
 /* A line of tabs that does not fit goes to the side instead of breaking. */
