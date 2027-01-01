@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { REFRESH, keep, put } from "./cache.mjs";
 import { persist, progress } from "./mpv.mjs";
 import { DATA } from "./paths.mjs";
-import { episodes, malId, search } from "./provider.mjs";
+import { dubbed, episodes, malId, search } from "./provider.mjs";
 
 const CONFIG = join(DATA, "config.json");
 const HISTORY = join(homedir(), ".local", "state", "ani-cli", "ani-hsts");
@@ -156,7 +156,8 @@ export async function warm() {
 const plain = (text) => (text ?? "").toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 // Same show, other spelling: "Da Wang Rao Ming 2nd Season" and "Dawang Raoming 2".
 const loose = (text) => plain(text).replace(/\bseason (\d+)\b|\b(\d+)(?:st|nd|rd|th) season\b/g, "$1$2").replace(/ /g, "");
-export async function searchShows(query) {
+// With `dub`, only the shows with an English dub.
+export async function searchShows(query, dub = false) {
   const byName = keep(`search ${plain(query)}`, async () => {
     const media = await anilist(
       `query ($q: String) { Page(perPage: 20) { media(search: $q, type: ANIME, isAdult: false, sort: SEARCH_MATCH) { ${FIELDS} } } }`,
@@ -167,20 +168,25 @@ export async function searchShows(query) {
     console.error(err.message);
     return [];
   });
-  const [found, named] = await Promise.all([search(query), byName]);
+  const [found, named] = await Promise.all([search(query, dub), byName]);
   for (const s of named) put(s.malId, s.meta);
 
   const words = plain(query).split(" ");
   const fits = (r) => [r.title, r.romaji].some((t) => words.every((w) => plain(t).includes(w)));
-  const merged = named.map((s) => {
+  const match = (s, list) => {
     const names = [s.meta.title, s.meta.romaji, ...s.meta.synonyms].map(loose);
-    return found.find((r) => names.includes(loose(r.title)) || (r.romaji && names.includes(loose(r.romaji)))) ?? s;
-  });
+    return list.find((r) => names.includes(loose(r.title)) || (r.romaji && names.includes(loose(r.romaji))));
+  };
+  // Only the provider knows what is dubbed, so the first ones it did not find get a search by title.
+  const merged = await Promise.all(named.map(async (s, i) => match(s, found)
+    ?? (dub ? i < 4 && match(s, await search(s.meta.title, true).catch(() => [])) : s)));
   // The provider answers something even when nothing fits, so its loose results go last.
-  return [...new Set([...found.filter(fits), ...merged, ...found])];
+  const seen = new Set();
+  return [...found.filter(fits), ...merged, ...found].filter((r) => r && !seen.has(r.id ?? r) && seen.add(r.id ?? r));
 }
 
-// One show, by its provider id or its MAL id: { id, title, malId, meta, episodes }.
+// One show, by its provider id or its MAL id: { id, title, malId, meta, episodes, dub }, where dub is
+// how many episodes have an English dub.
 // The provider id is null when the show is not out yet or the provider does not have it.
 export async function show({ id = null, malId: mal = null }) {
   let title = progress[id]?.title ?? null;
@@ -196,7 +202,8 @@ export async function show({ id = null, malId: mal = null }) {
     const found = saved ? { id: saved[0], title: saved[1].title } : await findOnProvider(mal, meta);
     if (found) ({ id, title } = found);
   }
-  return { id, title, malId: mal, meta, episodes: id ? await episodes(id) : [] };
+  const [list, dub] = id ? await Promise.all([episodes(id), dubbed(id).catch(() => null)]) : [[], null];
+  return { id, title, malId: mal, meta, episodes: list, dub };
 }
 
 async function aniZip(mal) {
@@ -279,12 +286,12 @@ const similar = (mal) => keep(`similar ${mal}`, async () => {
 });
 
 // Up to three shows like the last ones watched, none of them already in the list:
-// [{ malId, meta, because }], with the title that each came from. They change every day.
+// [{ malId, meta, because }], with the show { title, meta } that each came from. They change every day.
 export async function recommended() {
   const mine = Object.values(progress).filter((s) => s.malId).sort((a, b) => b.updatedAt - a.updatedAt);
-  const sources = await Promise.all(mine.slice(0, 5).map(async ({ malId: mal, title }) => {
+  const sources = await Promise.all(mine.slice(0, 5).map(async ({ malId: mal, title, meta }) => {
     const shows = await similar(mal).catch((err) => { console.error(`similar to ${mal}: ${err.message}`); return []; });
-    return { title, shows };
+    return { title, romaji: meta?.romaji, shows };
   }));
   const taken = mine.map((s) => ({ malId: s.malId, titles: [s.title, s.meta?.title].filter(Boolean) }));
   const isNew = ({ malId: mal, meta }) => meta.out !== 0 && !taken.some((t) => t.malId === mal
@@ -292,11 +299,11 @@ export async function recommended() {
   const day = Math.floor(Date.now() / 86400000);
   const found = [];
   for (let round = 0; round < 3; round++) {
-    for (const { title, shows } of sources) {
+    for (const { title, romaji, shows } of sources) {
       const best = shows.filter(isNew).slice(0, 6);
       if (!best.length || found.length === 3) continue;
       const s = best[day % best.length];
-      found.push({ ...s, because: title });
+      found.push({ ...s, because: { title, meta: { romaji } } });
       taken.push({ malId: s.malId, titles: [s.meta.title] });
     }
   }

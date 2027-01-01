@@ -6,7 +6,7 @@ local utils = require("mp.utils")
 local LAST = 90 -- without the time of the ending: seconds from the end in which "Next episode" shows
 local SKIP_SHOWN = 10 -- seconds "Skip opening" stays up by itself; after that, when the mouse moves
 local TAIL = 10 -- an ending this close to the end of the video has nothing after it to skip to
-local AWAY = 2 -- seconds without moving the mouse until the controls go away
+local AWAY = 1 -- seconds without moving the mouse until the controls go away
 
 -- Everything is measured on a screen 720 high. Colors are the ones of style.css, as BBGGRR.
 local TEXT, DARK, FILL, FILL_3, MUTED = "F7F5F5", "0C0B0B", "2A2626", "3B3636", "CCC7C7"
@@ -34,7 +34,6 @@ local next_ep, opening_next = nil, false
 local times = {} -- op and ed: { from, to, length of the video they were measured on or nil }
 local awake = false -- the mouse moved a moment ago
 local mouse = { x = -1, y = -1 } -- in our measure
-local inside = false -- the mouse is over the video
 local held = nil -- what is being dragged: { key = "seek" or "volume", at = 0 to 1 }
 local W = 1280
 local targets, lines, drawn = {}, {}, ""
@@ -62,10 +61,9 @@ local function clock(s)
 end
 
 -- Drawing. `alpha` goes from 0 (solid) to 255 (invisible), as in ASS.
-local function edge() return inside and "\\bord0" or "\\bord1.5\\blur2\\3c&H0C0B0B&\\3a&H60&" end
 local function shape(x, y, path, color, alpha, scale)
-  lines[#lines + 1] = string.format("{\\an7\\pos(%.2f,%.2f)\\bord0\\shad0%s\\fscx%.2f\\fscy%.2f\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
-    x, y, color == TEXT and (alpha or 0) == 0 and edge() or "", scale or 100, scale or 100, color, alpha or 0, path)
+  lines[#lines + 1] = string.format("{\\an7\\pos(%.2f,%.2f)\\bord0\\shad0\\fscx%.2f\\fscy%.2f\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
+    x, y, scale or 100, scale or 100, color, alpha or 0, path)
 end
 local function rounded(x, y, w, h, color, alpha)
   local r = math.min(w, h) / 2
@@ -75,8 +73,8 @@ local function rounded(x, y, w, h, color, alpha)
 end
 local function text(x, y, align, size, color, words, extra)
   words = words:gsub("\\", "\\\239\187\191"):gsub("{", "\\{")
-  lines[#lines + 1] = string.format("{\\an%d\\pos(%.2f,%.2f)%s\\shad0\\q2\\fnSegoe UI Semibold\\b0\\fs%d\\1c&H%s&%s}%s",
-    align, x, y, color == DARK and "\\bord0" or edge(), size, color, extra or "", words)
+  lines[#lines + 1] = string.format("{\\an%d\\pos(%.2f,%.2f)\\bord0\\shad0\\q2\\fnSegoe UI Semibold\\b0\\fs%d\\1c&H%s&%s}%s",
+    align, x, y, size, color, extra or "", words)
 end
 local function shade(y0, y1)
   lines[#lines + 1] = string.format("{\\an7\\pos(-200,%d)\\bord0\\shad0\\blur45\\1c&H%s&\\1a&H28&\\p1}m 0 0 l %.0f 0 %.0f %d 0 %d{\\p0}",
@@ -104,7 +102,7 @@ local function over(t) return mouse.x >= t.x0 and mouse.x <= t.x1 and mouse.y >=
 local function target(x0, y0, x1, y1, run, key)
   local t = { x0 = x0, y0 = y0, x1 = x1, y1 = y1, run = run, key = key }
   targets[#targets + 1] = t
-  return awake and inside and over(t)
+  return awake and over(t)
 end
 
 -- The buttons at the top right, from the right to the left. Returns where the last one starts.
@@ -145,18 +143,17 @@ local function slider(key, x, y, w, part, cached, thick)
   return hover
 end
 
+local shown_name = nil -- the title chosen in anichip, when it is not the one in media-title
+
 local function controls(now, length, title_end)
   -- The picture gets darker towards the edges, so white can be read on any scene.
-  -- With the mouse outside the picture is clear, and the controls go away a moment later.
-  if inside or held then
-    shade(-220, 60)
-    shade(720 - 80, 720 + 220)
-  end
+  shade(-220, 60)
+  shade(720 - 80, 720 + 220)
 
   local name = mp.get_property("media-title", "")
   local show, ep = name:match("^(.*) Episode ([%d%.]+)$")
   local clip = string.format("\\clip(0,0,%.0f,720)", title_end)
-  text(EDGE, EDGE - 4, 7, 26, TEXT, show or name, clip)
+  text(EDGE, EDGE - 4, 7, 26, TEXT, shown_name or show or name, clip)
   if ep then text(EDGE, EDGE + 25, 7, 19, MUTED, "Episode " .. ep, clip) end
 
   local y = 720 - 34
@@ -309,15 +306,18 @@ mp.register_script_message("anichip-next", function(ep)
   next_ep, opening_next = ep ~= "" and ep or nil, false
   draw()
 end)
+mp.register_script_message("anichip-name", function(name)
+  shown_name = name
+  draw()
+end)
 mp.register_script_message("anichip-times", function(json)
   times = utils.parse_json(json) or {}
   draw()
 end)
 
 mp.observe_property("mouse-pos", "native", function(_, pos)
-  if not pos or (not pos.hover and not inside) then return end
-  inside = pos.hover
-  if inside then follow(pos) end
+  if not pos or not pos.hover then return end
+  follow(pos)
   wake()
   draw()
 end)

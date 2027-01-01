@@ -2,6 +2,8 @@
 const view = document.getElementById("view");
 const titles = JSON.parse(localStorage.getItem("titles") ?? "{}"); // id -> title
 const lastEp = JSON.parse(localStorage.getItem("lastEp") ?? "{}"); // id -> episode number
+const originals = JSON.parse(localStorage.getItem("originals") ?? "{}"); // id -> title in the original language
+const audio = JSON.parse(localStorage.getItem("audio") ?? "{}"); // id -> "dub" or "original", for the shows where it was chosen
 const episodeCache = {};
 let hls = null;
 
@@ -28,6 +30,21 @@ function showError(err) {
 async function getEpisodes(id) {
   episodeCache[id] ??= await api(`/api/episodes?id=${encodeURIComponent(id)}`);
   return episodeCache[id];
+}
+
+// The titles on screen, in English or the original ones (in our letters), kept on each device.
+const namesBox = document.getElementById("names");
+namesBox.value = localStorage.getItem("names") === "original" ? "original" : "english";
+namesBox.addEventListener("change", () => {
+  localStorage.setItem("names", namesBox.value);
+  route(view.querySelector("video")?.currentTime);
+});
+const pickName = (english, original) => (namesBox.value === "original" && original) || english;
+// Of a show as it comes from the server, with the title on its own or only in meta.
+const nameOf = ({ title, meta }) => pickName(title ?? meta?.title, meta?.romaji);
+function rememberTitle(id, english, original) {
+  titles[id] = english;
+  if (original) originals[id] = original;
 }
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -61,6 +78,8 @@ const ICONS = {
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.4"/>',
   check: '<path d="M5.5 12.5l4.2 4.2 8.8-9.4"/>',
   left: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
+  // "settings" of Tabler Icons (MIT)
+  gear: '<path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065z"/><circle cx="12" cy="12" r="3"/>',
   right: '<path d="M9.5 5.5L16 12l-6.5 6.5"/>',
 };
 const icon = (name) => el("span", { className: "icon", innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>` });
@@ -88,7 +107,7 @@ function seasonPoster({ malId, meta }, rank) {
     : meta.movie ? `Movie, ${meta.start.year}`
     : meta.next ? `Episode ${meta.next.episode} on ${airDate(meta.next)}`
     : [meta.total && countEpisodes(meta.total), (meta.season ?? meta.start)?.year].filter(Boolean).join(" · ");
-  return poster(`#/show/${malId}`, meta.title, meta.cover, note, rank);
+  return poster(`#/show/${malId}`, nameOf({ meta }), meta.cover, note, rank);
 }
 
 // Shows side by side in one line, moved by the arrows, by dragging with the mouse, or by touch.
@@ -155,7 +174,8 @@ function goSearch() {
   clearTimeout(typing);
   const q = searchForm.q.value.trim();
   if (q.length < 2) return;
-  const hash = `#/search/${encodeURIComponent(q)}`;
+  const dub = /^#\/(dubbed|search\/[^/]*\/dub)$/.test(location.hash); // what is being looked at stays filtered
+  const hash = `#/search/${encodeURIComponent(q)}${dub ? "/dub" : ""}`;
   if (hash === location.hash) return;
   // While typing, replace the entry, so Back leaves the search instead of undoing letters.
   if (location.hash.startsWith("#/search/")) location.replace(hash);
@@ -164,13 +184,24 @@ function goSearch() {
 searchForm.addEventListener("submit", (e) => { e.preventDefault(); goSearch(); });
 searchForm.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(goSearch, 500); });
 
-async function renderSearch(q) {
+// A show as the video site lists it, with how much of it has an English dub.
+function providerPoster(r, dub) {
+  const dubNote = !r.dub ? "" : r.dub >= r.count ? "English dub" : `English dub up to ${r.dub}`;
+  return poster(`#/anime/${r.id}${dub ? "/dub" : ""}`, pickName(r.title, r.romaji), r.cover,
+    [r.count && countEpisodes(r.count), dubNote].filter(Boolean).join(" · "));
+}
+
+// With `dub`, only the shows with an English dub: #/search/<text>/dub
+async function renderSearch(q, dub) {
   const here = location.hash;
   if (searchForm.q.value.trim() !== q) searchForm.q.value = q;
   const title = el("h1", { textContent: `Results for “${q}”` });
+  const all = `#/search/${encodeURIComponent(q)}`;
+  const head = el("div", { className: "head" }, title, el("div", { className: "tabs" },
+    el("a", { href: all, className: dub ? "" : "on", textContent: "All" }), el("a", { href: `${all}/dub`, className: dub ? "on" : "", textContent: "English dub" })));
   view.className = "full";
-  view.replaceChildren(el("section", {}, title, el("p", { className: "status", textContent: "Searching..." })));
-  const found = await api(`/api/search?q=${encodeURIComponent(q)}`);
+  view.replaceChildren(el("section", {}, head, el("p", { className: "status", textContent: "Searching..." })));
+  const found = await api(`/api/search?q=${encodeURIComponent(q)}${dub ? "&dub" : ""}`);
   if (location.hash !== here) return;
   // A search for a tag ("isekai") also offers everything under it.
   const words = q.toLowerCase();
@@ -181,11 +212,12 @@ async function renderSearch(q) {
   const tagLinks = words.length > 2 && matching.length
     ? [el("div", { className: "chips" }, "Browse by tag:", ...matching.map((t) => el("a", { className: "chip", href: browseHash({ year: "any", season: "any", tags: [t] }), textContent: t })))]
     : [];
-  for (const r of found) if (r.id) titles[r.id] = r.title;
+  for (const r of found) if (r.id) rememberTitle(r.id, r.title, r.romaji);
   remember("titles", titles);
-  view.replaceChildren(el("section", {}, title, ...tagLinks, found.length
-    ? el("div", { className: "panel" }, el("div", { className: "posters" }, ...found.map((r) => (r.id ? poster(`#/anime/${r.id}`, r.title, r.cover, r.count ? countEpisodes(r.count) : "") : seasonPoster(r)))))
-    : el("p", { className: "status", textContent: "Nothing found." })));
+  remember("originals", originals);
+  view.replaceChildren(el("section", {}, head, ...tagLinks, found.length
+    ? el("div", { className: "panel" }, el("div", { className: "posters" }, ...found.map((r) => (r.id ? providerPoster(r, dub) : seasonPoster(r)))))
+    : el("p", { className: "status", textContent: dub ? "Nothing with an English dub." : "Nothing found." })));
 }
 
 // Browse: #/season/<year>/<season>/<tags>, with "any" for a part left open and "upcoming" in
@@ -274,7 +306,7 @@ async function renderBrowse(filter) {
 }
 
 // A grid of shows from /api/browse that grows page by page. Call start() once it is on screen.
-function posterPages(query, empty, ranked) {
+function posterPages(query, empty, ranked, source = "browse", card = seasonPoster) {
   const here = location.hash;
   const list = el("div", { className: "posters" });
   const status = el("p", { className: "status" });
@@ -282,7 +314,7 @@ function posterPages(query, empty, ranked) {
   const known = browsed.get(here);
   const state = known && Date.now() - known.at < 30 * 60 * 1000 ? known : { shows: [], page: 0, more: true, scroll: 0, at: Date.now() };
   const draw = () => {
-    list.replaceChildren(...state.shows.map((s, i) => seasonPoster(s, ranked && i + 1)));
+    list.replaceChildren(...state.shows.map((s, i) => card(s, ranked && i + 1)));
     status.textContent = state.shows.length ? "" : empty;
     moreButton.textContent = "Show more";
     moreButton.hidden = !state.more;
@@ -292,7 +324,7 @@ function posterPages(query, empty, ranked) {
     moreButton.hidden = true;
     if (!state.shows.length) list.replaceChildren(...skeleton().children);
     try {
-      const { shows, more: rest } = await api(`/api/browse?${query(state.page + 1)}`);
+      const { shows, more: rest } = await api(`/api/${source}?${query(state.page + 1)}`);
       state.shows.push(...shows);
       state.page++;
       state.more = rest;
@@ -323,6 +355,14 @@ function renderPopular() {
   start();
 }
 
+// Every show with an English dub.
+function renderDubbed() {
+  const { parts, start } = posterPages((page) => new URLSearchParams({ page }), "Nothing here.", false, "dubbed", (r) => providerPoster(r, true));
+  view.className = "full";
+  view.replaceChildren(el("section", {}, el("div", { className: "head" }, el("h1", { textContent: "Dubbed in English" })), el("div", { className: "panel" }, ...parts)));
+  start();
+}
+
 // Episodes that just came out: #/latest/<days>
 const PERIODS = [["1", "Last 24 hours"], ["7", "Last 7 days"], ["30", "Last 30 days"]];
 function ago(seconds) {
@@ -347,7 +387,7 @@ async function renderLatest(days) {
   const section = el("section", {}, head, el("div", { className: "panel" }, skeleton()));
   view.replaceChildren(section);
   const grid = (list) => el("div", { className: "posters" }, ...list.map((s) =>
-    poster(`#/show/${s.malId}`, s.meta.title, s.meta.cover, `${s.count > 1 ? `${s.count} new, up to episode` : "Episode"} ${s.episode}, ${ago(s.airedAt)}`)));
+    poster(`#/show/${s.malId}`, nameOf(s), s.meta.cover, `${s.count > 1 ? `${s.count} new, up to episode` : "Episode"} ${s.episode}, ${ago(s.airedAt)}`)));
   const draw = (all) => {
     // A saved list can be some hours old.
     const shows = all.filter((s) => s.airedAt > Date.now() / 1000 - days * 86400);
@@ -374,6 +414,13 @@ async function renderLatest(days) {
   }
   status.textContent = "No episodes in this time.";
 }
+
+// The settings open right under their button, wherever the header puts it.
+const gear = document.getElementById("gear");
+gear.append(icon("gear"));
+document.getElementById("settings").addEventListener("beforetoggle", (e) => {
+  e.target.style.top = `${gear.getBoundingClientRect().bottom + 8}px`;
+});
 
 const toast = document.getElementById("toast");
 let toastTimer;
@@ -405,12 +452,20 @@ function missingSubtitles(lang) {
   return `No ${base(subsBox.value)} subtitles for this episode${lang ? `, so they are in ${lang}` : ""}.`;
 }
 
+const wantsDub = (id) => audio[id] === "dub";
+function setAudio(id, dub) {
+  audio[id] = dub ? "dub" : "original";
+  remember("audio", audio);
+}
+const noDub = (ep) => `Episode ${ep} has no English dub yet, so it is in the original audio.`;
+
 // Opens an episode in mpv on the computer.
 async function playInMpv(id, title, { ep, epId }) {
   notify(`Opening episode ${ep}...`, true);
   try {
-    const { start, lang } = await api(`/api/play?${new URLSearchParams({ id, title, ep, epId, lang: subsBox.value })}`, { method: "POST" });
-    notify(missingSubtitles(lang) ?? `Playing episode ${ep} in mpv${start ? ` from ${clock(start)}` : ""}.`);
+    const asked = { id, title, ep, epId, lang: subsBox.value, name: pickName(title, originals[id]), ...(wantsDub(id) && { dub: 1 }) };
+    const { start, lang, dub } = await api(`/api/play?${new URLSearchParams(asked)}`, { method: "POST" });
+    notify((asked.dub && !dub ? noDub(ep) : null) ?? missingSubtitles(lang) ?? `Playing episode ${ep} in mpv${start ? ` from ${clock(start)}` : ""}.`);
   } catch (err) {
     notify(err.message);
   }
@@ -425,8 +480,9 @@ function upNext({ last, eps, meta }) {
   return at(ep, eps[ep]?.done ? null : eps[ep]);
 }
 
-async function continueShow(id, { title, last, eps }) {
+async function continueShow(id, { title, last, eps, meta }) {
   try {
+    rememberTitle(id, title, meta?.romaji);
     const list = await getEpisodes(id);
     const at = list.findIndex((e) => e.ep === last);
     const target = list[eps[last]?.done ? at + 1 : Math.max(at, 0)];
@@ -439,7 +495,7 @@ async function continueShow(id, { title, last, eps }) {
 
 const cover = (show, className = "") => show.meta?.cover
   ? el("img", { className, src: show.meta.cover, alt: "" })
-  : el("div", { className: `${className} nocover`, textContent: show.title });
+  : el("div", { className: `${className} nocover`, textContent: nameOf(show) });
 const bar = ({ part }) => {
   const fill = el("i");
   fill.style.width = `${part * 100}%`;
@@ -475,7 +531,7 @@ function hero(show, line, next, ...actions) {
   return tinted(el("div", { className: "hero" },
     ...(art && !show.noArt ? [el("img", { className: meta.banner ? "art" : "art blur", src: art, alt: "" })] : []),
     el("div", { className: "who" }, cover(show, "cover"),
-      el("div", {}, el("h1", { textContent: show.title }),
+      el("div", {}, el("h1", { textContent: nameOf(show) }),
         ...(pills.length ? [el("div", { className: "pills" }, ...pills)] : []),
         el("p", { textContent: line }), ...(actions.length ? [el("div", { className: "row" }, ...actions)] : [])),
       ...(stats.length ? [el("div", { className: "stats" }, ...stats)] : [])),
@@ -492,7 +548,7 @@ function stage(slides, more) {
   const turn = (by) => { go((on + by + slides.length) % slides.length); restart(); };
   const sides = [button("side left", "Previous show", () => turn(-1), icon("left")), button("side right", "Next show", () => turn(1), icon("right"))];
   function drawDots() {
-    dots = slides.map((s, i) => button("dot", s.show.title, () => { go(i); restart(); }));
+    dots = slides.map((s, i) => button("dot", nameOf(s.show), () => { go(i); restart(); }));
     box.querySelector(".dots")?.remove();
     if (dots.length > 1) box.append(...sides, el("div", { className: "dots" }, ...dots));
   }
@@ -569,7 +625,7 @@ function stage(slides, more) {
 function newSlide({ malId, meta }, reason) {
   const show = { malId, meta, title: meta.title, eps: {} };
   const facts = [reason, meta.total && !meta.movie ? countEpisodes(meta.total) : ""].filter(Boolean).join(" · ");
-  const open = button("primary", `See ${meta.title}`, () => { location.hash = `#/show/${malId}`; }, icon("play"), meta.movie ? "See movie" : "See episodes");
+  const open = button("primary", `See ${nameOf(show)}`, () => { location.hash = `#/show/${malId}`; }, icon("play"), meta.movie ? "See movie" : "See episodes");
   return { show, node: hero({ ...show, noArt: true }, facts, null, open) };
 }
 const sameShow = (a, b) => a.malId === b.malId || a.title.startsWith(b.title) || b.title.startsWith(a.title); // or a season of it
@@ -590,7 +646,7 @@ async function discoverSlides(shows, count) {
   const alike = (await api("/api/recommended").catch(() => [])).slice(0, count - 2);
   known.push(...alike.map(({ malId, meta }) => ({ malId, title: meta.title })));
   const popular = await popularSlides(count - alike.length, known).catch(() => []);
-  const like = alike.map((s) => newSlide(s, `Because you watch ${s.because}`));
+  const like = alike.map((s) => newSlide(s, `Because you watch ${nameOf(s.because)}`));
   return Array.from({ length: count }, (_, i) => [like[i], popular[i]]).flat().filter(Boolean);
 }
 
@@ -604,16 +660,16 @@ function showCard([id, show, next]) {
   const href = `#/anime/${id}`;
   const { meta } = show;
   const art = meta?.banner ? [el("img", { className: "art", src: meta.banner, alt: "", loading: "lazy" })] : [];
-  const name = el("h3", {}, el("a", { href, textContent: show.title }));
+  const name = el("h3", {}, el("a", { href, textContent: nameOf(show) }));
   if (!next) {
-    return tinted(el("article", {}, ...art, el("a", { className: "pic", href, ariaLabel: show.title }, cover(show)),
+    return tinted(el("article", {}, ...art, el("a", { className: "pic", href, ariaLabel: nameOf(show) }, cover(show)),
       el("div", {}, name, el("small", { textContent: `Up to date. Episode ${meta.next.episode}:` }), el("strong", { textContent: airsText(meta.next) }))), meta);
   }
-  const verb = `${next.time ? "Continue" : "Watch"} ${show.title}`;
+  const verb = `${next.time ? "Continue" : "Watch"} ${nameOf(show)}`;
   // The play button covers the whole card (see .go in style.css), except the link to the episodes.
   return tinted(el("article", { className: "ready" }, ...art,
     el("div", { className: "pic" }, cover(show)),
-    el("div", {}, el("h3", { textContent: show.title }), el("strong", { textContent: episodeOf(next, meta) }),
+    el("div", {}, el("h3", { textContent: nameOf(show) }), el("strong", { textContent: episodeOf(next, meta) }),
       el("small", {}, next.time ? `Stopped at ${clock(next.time)}` : "Ready to watch", " · ", el("a", { href, textContent: "All episodes" })),
       ...(next.time ? [bar(next)] : [])),
     button("go", verb, () => continueShow(id, show), icon("play"))), meta);
@@ -665,7 +721,7 @@ async function renderHome() {
     // The phone plays in the browser and keeps its own history.
     const ids = Object.keys(lastEp).filter((id) => titles[id]);
     view.replaceChildren(el("section", { className: "panel" }, el("div", { className: "head" }, heading("clock", "Continue watching")), ids.length
-      ? el("ul", { className: "list" }, ...ids.map((id) => el("li", {}, el("a", { href: `#/anime/${id}` }, titles[id], el("small", { textContent: `Last: episode ${lastEp[id]}` })))))
+      ? el("ul", { className: "list" }, ...ids.map((id) => el("li", {}, el("a", { href: `#/anime/${id}` }, pickName(titles[id], originals[id]), el("small", { textContent: `Last: episode ${lastEp[id]}` })))))
       : el("p", { className: "status", textContent: "Search for a show to start." })), recent);
   }
   // Comes from AniList, so the rest of the page does not wait for it.
@@ -718,7 +774,7 @@ async function renderImport() {
 
 // One show, opened by its provider id (#/anime/) or its MyAnimeList id (#/show/).
 let opened = null; // { hash, show, extras }: drawing again after a click needs only the progress
-async function renderShow(query) {
+async function renderShow(query, dubFirst) {
   const here = location.hash;
   if (opened?.hash !== here) {
     view.className = "";
@@ -730,21 +786,36 @@ async function renderShow(query) {
   const { mpv, shows } = await api("/api/progress");
   if (location.hash !== here) return;
   drawnState = watchedState(shows);
-  const { id, malId, meta, episodes: list } = opened.show;
+  const { id, malId, meta, episodes: list, dub } = opened.show;
   const title = opened.show.title ?? titles[id] ?? meta?.title ?? id;
   if (id) {
     episodeCache[id] = list;
-    titles[id] = title;
+    rememberTitle(id, title, meta?.romaji);
     remember("titles", titles);
+    remember("originals", originals);
+    // Coming from a list of dubbed shows, that is what the person wants to hear.
+    if (dubFirst && dub && !audio[id]) setAudio(id, true);
   }
   const show = { last: null, eps: {}, ...shows[id], title, meta };
   const next = mpv && list.length ? upNext(show) : null;
   const facts = [meta?.studio, meta?.total && countEpisodes(meta.total)].filter(Boolean).join(" · ");
   const state = meta?.out === 0 ? premiere(meta.start) : !list.length ? "Not matched automatically." : mpv && !next ? "You are up to date." : null;
 
+  const dubOn = Boolean(dub) && wantsDub(id);
+  const voice = (on, text) => {
+    const b = button(on === dubOn ? "on" : "", text, () => { setAudio(id, on); route(); }, text);
+    b.ariaPressed = on === dubOn;
+    return b;
+  };
+  const voices = dub === null || !list.length ? []
+    : !dub ? [el("span", { className: "audio", textContent: "No English dub" })]
+    : [el("div", { className: "audio" }, ...(dub < list.length ? [`Dubbed up to episode ${list[dub - 1].ep}`] : []),
+      el("div", { className: "tabs" }, voice(false, "Original"), voice(true, "English dub")))];
+  const undubbed = new Set(dubOn ? list.slice(dub).map((e) => e.ep) : []);
+
   const grid = el("div", { className: "episodes wide" });
   if (mpv) {
-    grid.append(...list.map((e) => episodeTile(id, title, e, show, next)));
+    grid.append(...list.map((e) => episodeTile(id, title, e, show, next, undubbed.has(e.ep))));
     const from = Math.floor(Number(list.at(-1)?.ep ?? 0)) + 1;
     for (let n = from; n <= (meta?.total ?? 0); n++) {
       const note = meta.next?.episode === n ? `Airs ${airDate(meta.next)}` : "Not out yet";
@@ -752,7 +823,7 @@ async function renderShow(query) {
     }
   } else {
     grid.append(...list.map(({ ep }) => el("div", { className: `tile${ep === lastEp[id] ? " next" : ""}` },
-      el("a", { className: "play", href: `#/watch/${id}/${ep}` }, ...tileParts(ep, ep === lastEp[id] ? "Last watched" : "")))));
+      el("a", { className: "play", href: `#/watch/${id}/${ep}` }, ...tileParts(ep, ep === lastEp[id] ? "Last watched" : undubbed.has(ep) ? "Not dubbed yet" : "")))));
   }
   const synopsis = new DOMParser().parseFromString(meta?.synopsis ?? "", "text/html").body.textContent.trim();
   const similar = el("section", { className: "panel", hidden: true });
@@ -763,7 +834,7 @@ async function renderShow(query) {
       ...(!list.length && meta?.out !== 0 ? [el("a", { href: `#/search/${encodeURIComponent(title)}`, className: "button", textContent: "Search for it by name" })] : [])),
     el("div", { className: "split" },
       ...(synopsis ? [el("section", { className: "panel about" }, el("div", { className: "head" }, heading("info", "About")), el("p", { className: "synopsis", textContent: synopsis }))] : []),
-      ...(grid.children.length ? [el("section", { className: "panel" }, el("div", { className: "head" }, heading("list", "Episodes", list.length)), grid)] : [])),
+      ...(grid.children.length ? [el("section", { className: "panel" }, el("div", { className: "head" }, heading("list", "Episodes", list.length), ...voices), grid)] : [])),
     similar);
 
   // The pictures and the recommendations come from other sites, so the page does not wait for them.
@@ -795,10 +866,10 @@ async function renderShow(query) {
 const tileParts = (ep, note) => [el("div", { className: "thumb" }),
   el("div", { className: "text" }, el("b", { textContent: ep }), el("em"), el("div", { className: "when" }, el("time"), el("small", { textContent: note })))];
 
-function episodeTile(id, title, { ep, epId }, { eps }, next) {
+function episodeTile(id, title, { ep, epId }, { eps }, next, undubbed) {
   const rec = eps[ep];
   const isNext = next?.ep === Number(ep);
-  const note = rec?.done ? "Watched" : rec ? `Stopped at ${clock(rec.time)}` : isNext ? "Up next" : "";
+  const note = rec?.done ? "Watched" : rec ? `Stopped at ${clock(rec.time)}` : undubbed ? "Not dubbed yet" : isNext ? "Up next" : "";
   const check = button("check", `${rec?.done ? "Unmark" : "Mark as watched up to"} episode ${ep}`, async () => {
     try {
       await api(`/api/mark?${new URLSearchParams({ id, title, ep, done: !rec?.done })}`, { method: "POST" });
@@ -871,19 +942,21 @@ async function enterFullscreen(player) {
 
 async function renderWatch(id, ep, from) {
   const title = titles[id] ?? id;
+  const wantDub = wantsDub(id);
   const video = el("video", { controls: true, playsInline: true, autoplay: true });
   const player = el("div", { className: "player" }, video);
   const status = el("p", { className: "status", textContent: "Loading video..." });
-  view.replaceChildren(player, el("h1", { textContent: `${title} · Episode ${ep}` }), status);
+  view.replaceChildren(player, el("h1", { textContent: `${pickName(title, originals[id])} · Episode ${ep}` }), status);
   try {
     const eps = await getEpisodes(id);
     const index = eps.findIndex((e) => e.ep === ep);
     if (index < 0) throw new Error(`Episode ${ep} not found.`);
-    const src = await api(`/api/source?epId=${eps[index].epId}&title=${encodeURIComponent(title)}&lang=${encodeURIComponent(subsBox.value)}`);
-    const missing = missingSubtitles(src.lang);
+    const src = await api(`/api/source?epId=${eps[index].epId}&title=${encodeURIComponent(title)}&lang=${encodeURIComponent(subsBox.value)}${wantDub ? "&dub" : ""}`);
+    const missing = wantDub && !src.dub ? noDub(ep) : missingSubtitles(src.lang);
     if (missing) notify(missing);
 
-    const overlay = src.subtitle ? attachSubtitles(player, video, src.subtitle) : null;
+    // English subtitles are left out over English voices.
+    const overlay = src.subtitle && !(src.dub && subsBox.value === "English") ? attachSubtitles(player, video, src.subtitle) : null;
     // hls.js everywhere it runs, the iPhone included (iOS 17.1+ through ManagedMediaSource).
     // Safari's native HLS player is only the fallback: it loads this provider's playlists and
     // then fails with error 4 without fetching a single segment.
@@ -935,19 +1008,24 @@ function route(from) {
   hls?.destroy();
   hls = null;
   const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
-  const page = { "": 0, latest: 1, popular: 2, season: 3, search: null, import: 0 }[parts[0]];
+  const page = { "": 0, latest: 1, popular: 2, season: 3, dubbed: 4, search: null, import: 0 }[parts[0]];
   document.querySelectorAll("nav a").forEach((a, i) => a.classList.toggle("on", i === page));
   if (parts[0] !== "search") searchForm.q.value = "";
-  if (parts[0] === "anime" && parts[1]) return renderShow({ id: parts[1] }).catch(fail);
+  if (parts[0] === "anime" && parts[1]) return renderShow({ id: parts[1] }, parts[2] === "dub").catch(fail);
   if (parts[0] === "show" && parts[1]) return renderShow({ malId: parts[1] }).catch(fail);
   if (parts[0] === "latest") return renderLatest(parts[1] ?? "1").catch(fail);
   if (parts[0] === "popular") return renderPopular();
+  if (parts[0] === "dubbed") return renderDubbed();
   if (parts[0] === "season") {
     if (!parts[2]) return location.replace(browseHash(seasonAt(0)));
     const tags = (location.hash.split("/")[4] ?? "").split(",").filter(Boolean).map(decodeURIComponent);
     return renderBrowse({ year: parts[1], season: parts[2], tags }).catch(fail);
   }
-  if (parts[0] === "search" && parts[1]) return renderSearch(parts[1]).catch(fail);
+  if (parts[0] === "search" && parts[1]) {
+    // "dubbed" is not the name of a show: it asks for all of them.
+    if (/^(english dub|(english |anime )?(dubbed|dublados?))$/i.test(parts[1].trim())) return renderDubbed();
+    return renderSearch(parts[1], parts[2] === "dub").catch(fail);
+  }
   // The home keeps its class while it loads again, or the page would shrink for a moment.
   if (parts[0]) view.className = "";
   if (parts[0] === "watch" && parts[1] && parts[2]) return renderWatch(parts[1], parts[2], from);

@@ -15,7 +15,7 @@ import { play, progress } from "./mpv.mjs";
 import { DATA, ROOT } from "./paths.mjs";
 import { pick } from "./subtitles.mjs";
 import { check, update } from "./update.mjs";
-import { UA, episodes, fetchText, source } from "./provider.mjs";
+import { UA, dubbedShows, episodes, fetchText, source } from "./provider.mjs";
 
 const PORT = Number(process.env.PORT ?? 8787);
 // Local only by default; `--lan` opens it to the other devices on the network.
@@ -162,16 +162,18 @@ async function handle(req, res) {
     return send(res, 401, "Locked. Open the login link printed by the server once on this device.");
   }
 
-  if (path === "/api/search") return json(res, await searchShows(url.searchParams.get("q") ?? ""));
+  if (path === "/api/search") return json(res, await searchShows(url.searchParams.get("q") ?? "", url.searchParams.has("dub")));
+  if (path === "/api/dubbed") return json(res, await dubbedShows(Number(url.searchParams.get("page")) || 1));
   if (path === "/api/episodes") return json(res, await episodes(url.searchParams.get("id") ?? ""));
   if (path === "/api/source") {
-    const { master, referer, subtitles } = await source(url.searchParams.get("epId") ?? "");
+    const { master, referer, subtitles, dub } = await source(url.searchParams.get("epId") ?? "", url.searchParams.has("dub"));
     const subtitle = pick(subtitles, url.searchParams.get("lang") ?? undefined);
     const line = SUBTITLE_LINES[url.searchParams.get("title") ?? ""] ?? null;
     return json(res, {
       master: `/m/${signToken({ u: master, r: referer })}`,
       subtitle: subtitle && `/s/${signToken({ u: subtitle.src, r: referer, line })}`,
       lang: subtitle?.lang ?? null,
+      dub,
     });
   }
 
@@ -210,8 +212,8 @@ async function handle(req, res) {
   }
   if (path === "/api/play" && req.method === "POST") {
     if (!isThisComputer(req)) return send(res, 403, "mpv only opens from the computer itself.");
-    const { id, title, ep, epId, lang } = Object.fromEntries(url.searchParams);
-    return json(res, await play(id, title, ep, epId, lang));
+    const { id, title, ep, epId, lang, name, dub } = Object.fromEntries(url.searchParams);
+    return json(res, await play(id, title, ep, epId, { wanted: lang, name, dub: dub !== undefined }));
   }
 
   const file = STATIC[path];

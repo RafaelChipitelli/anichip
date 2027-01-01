@@ -31,21 +31,22 @@ function save(id, title, ep, time, duration) {
 }
 
 // Given the master playlist, mpv opens every quality before playing, which takes about 5s more.
-// Returns the best quality and the default audio track, when the audio is separate.
-async function bestStream(master, referer) {
+// Returns the best quality and the audio track, when the audio is separate: the English one for a
+// dub, else the default.
+async function bestStream(master, referer, dub) {
   const lines = (await fetchText(master, referer)).split(/\r?\n/);
   let video = null;
   let audio = null;
   let best = 0;
+  const tracks = lines.filter((line) => line.startsWith("#EXT-X-MEDIA:TYPE=AUDIO"));
+  const track = (dub && tracks.find((line) => /LANGUAGE="en/.test(line))) || tracks.find((line) => line.includes("DEFAULT=YES"));
+  const uri = track?.match(/URI="([^"]+)"/)?.[1];
+  if (uri) audio = new URL(uri, master).href;
   lines.forEach((line, i) => {
     const bandwidth = Number(line.match(/^#EXT-X-STREAM-INF:.*\bBANDWIDTH=(\d+)/)?.[1] ?? 0);
     if (bandwidth > best) {
       best = bandwidth;
       video = new URL(lines[i + 1], master).href;
-    }
-    if (line.startsWith("#EXT-X-MEDIA:TYPE=AUDIO") && line.includes("DEFAULT=YES")) {
-      const uri = line.match(/URI="([^"]+)"/)?.[1];
-      if (uri) audio = new URL(uri, master).href;
     }
   });
   return { video: video ?? master, audio };
@@ -92,15 +93,18 @@ function openPipe(path, child) {
 }
 
 // What mpv needs to open an episode.
-async function prepare(epId, wanted) {
-  const { master, referer, subtitles, times } = await source(epId);
+async function prepare(epId, wanted, wantDub) {
+  const { master, referer, subtitles, times, dub } = await source(epId, wantDub);
   const subtitle = pick(subtitles, wanted);
   const [{ video, audio }, files] = await Promise.all([
-    bestStream(master, referer),
+    bestStream(master, referer, dub),
     subtitle ? saveSubtitles(subtitles, subtitle, referer) : [],
   ]);
-  return { video, audio, files, referer, times, lang: subtitle?.lang ?? null };
+  return { video, audio, files, referer, times, dub, lang: subtitle?.lang ?? null };
 }
+// English subtitles are off over English voices, until the person turns them on with J.
+const silent = (file, wanted) => file.dub && (wanted ?? "English") === "English";
+const NO_DUB = (ep) => `Episode ${ep} has no English dub yet, so it is in the original audio.`;
 
 // The times the site does not have may be on AniSkip, where people send them in. They come with the
 // length of the video they are from, so the player can leave out those of a different cut.
@@ -121,9 +125,12 @@ const startOf = (id, ep) => {
 // Same title ani-cli sets: the per-show profiles in mpv.conf match on it.
 const mediaTitle = (title, ep) => `${title} Episode ${ep}`;
 
-// Resolves once the video is on screen, with the second it started from and the subtitle language.
-export async function play(id, title, ep, epId, wanted) {
-  const { video, audio, files, referer, times, lang } = await prepare(epId, wanted);
+// `name` is the title to show on screen, when it is not the one in `title`, and `dub` asks for the
+// English dub. Resolves once the video is on screen, with the second it started from, the subtitle
+// language and if it is dubbed.
+export async function play(id, title, ep, epId, { wanted, name = title, dub: wantDub = false }) {
+  const first = await prepare(epId, wanted, wantDub);
+  const { video, audio, files, referer, times, lang, dub } = first;
   // One player at a time. Waiting for the old one also gets its position saved.
   await stop();
 
@@ -135,7 +142,7 @@ export async function play(id, title, ep, epId, wanted) {
     `--referrer=${referer}`,
     ...(audio ? [`--audio-file=${audio}`] : []),
     ...files.map((file) => `--sub-file=${file}`),
-    ...(files.length ? ["--sid=1"] : []),
+    ...(files.length ? [`--sid=${silent(first, wanted) ? "no" : 1}`] : []),
     `--force-media-title=${mediaTitle(title, ep)}`,
     `--start=${start}`,
     "--force-window=immediate",
@@ -189,16 +196,21 @@ export async function play(id, title, ep, epId, wanted) {
     };
 
     // Opens it in the same window, so full screen and volume stay as they are.
-    let opened = lang; // the subtitles it was opened with, and the ones on screen now
+    let keepSubs = false; // turned on by the person over a dub
+    let opened = silent(first, wanted) ? null : lang; // the subtitles it was opened with, and the ones on screen now
     let shown = null;
     let switching = false; // from the order to open it until mpv starts on it
     const openNext = async () => {
       const to = next;
       try {
         // Another language picked with J is the one to go on with.
-        if (shown && shown !== opened) wanted = shown;
-        const file = await prepare(to.epId, wanted);
-        opened = file.lang;
+        if (shown && shown !== opened) {
+          keepSubs ||= !opened;
+          wanted = shown;
+        }
+        const file = await prepare(to.epId, wanted, wantDub);
+        const noSubs = silent(file, wanted) && !keepSubs;
+        opened = noSubs ? null : file.lang;
         store();
         switching = true;
         time = duration = null;
@@ -211,10 +223,11 @@ export async function play(id, title, ep, epId, wanted) {
         send("set_property", "sub-files", file.files);
         send("set_property", "force-media-title", mediaTitle(title, ep));
         send("set_property", "start", String(startOf(id, ep)));
-        send("loadfile", file.video, "replace", -1, file.files.length ? "sid=1" : "");
+        send("loadfile", file.video, "replace", -1, file.files.length ? `sid=${noSubs ? "no" : 1}` : "");
         send("set_property", "pause", false);
         send("script-message", "anichip-next", "");
-        if (wanted && file.lang && file.lang !== wanted) send("show-text", `Subtitles: ${file.lang}`, 5000);
+        if (wantDub && !file.dub) send("show-text", NO_DUB(ep), 5000);
+        else if (wanted && file.lang && file.lang !== wanted) send("show-text", `Subtitles: ${file.lang}`, 5000);
         offerNext();
         sendTimes(file.times);
       } catch {
@@ -224,6 +237,7 @@ export async function play(id, title, ep, epId, wanted) {
     };
 
     observe();
+    if (name !== title) send("script-message", "anichip-name", name);
     offerNext();
     sendTimes(times);
     let rest = "";
@@ -246,5 +260,5 @@ export async function play(id, title, ep, epId, wanted) {
     });
   }));
   await Promise.race([playing, failed]);
-  return { start, lang };
+  return { start, lang, dub };
 }

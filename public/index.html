@@ -11,10 +11,15 @@
 <body>
   <header>
     <a href="#/" class="brand"><img src="/app.ico" alt="">ani<b>chip</b></a>
-    <nav><a href="#/">Continue</a><a href="#/latest">Latest</a><a href="#/popular">Popular</a><a href="#/season">Season</a></nav>
+    <nav><a href="#/">Continue</a><a href="#/latest">Latest</a><a href="#/popular">Popular</a><a href="#/season">Season</a><a href="#/dubbed">Dubbed</a></nav>
     <div id="update" hidden><span>New update available</span><button class="primary">Update now</button></div>
     <form id="search"><input type="search" name="q" placeholder="Search anime" aria-label="Search anime"></form>
-    <label class="language"><span>Subtitles</span><select id="subs"></select></label>
+    <button id="gear" popovertarget="settings" aria-label="Settings" title="Settings"></button>
+    <div id="settings" popover>
+      <h2>Settings</h2>
+      <label>Anime titles<select id="names"><option value="english">English</option><option value="original">Original</option></select></label>
+      <label>Subtitles<select id="subs"></select></label>
+    </div>
   </header>
   <main id="view"></main>
   <p id="toast" role="status" hidden></p>

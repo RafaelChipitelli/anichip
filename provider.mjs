@@ -29,24 +29,38 @@ export async function fetchText(url, referer, retry = true) {
 const decodeEntities = (s) =>
   s.replace(/&#039;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 
-// Returns [{ id, title, romaji, cover, count }]. The id is the slug, e.g. "spare-me-great-lord-season-2-4313".
-export async function search(query) {
-  const page = await fetchText(`${BASE}/search?keyword=${encodeURIComponent(query)}`);
+// Episodes with an English dub. They are always the first ones of the show.
+const dubCount = (html) => Number(html.match(/tick-dub">[\s\S]*?(\d+)\s*<\/div>/)?.[1]) || 0;
+
+// Returns [{ id, title, romaji, cover, count, dub }]. The id is the slug, e.g. "spare-me-great-lord-season-2-4313".
+// With `dubbed`, only the shows that have an English dub.
+export async function search(query, dubbed = false) {
+  return results(await fetchText(`${BASE}/search?keyword=${encodeURIComponent(query)}${dubbed ? "&language=dub" : ""}`));
+}
+
+// Every show with an English dub, the most popular first, 30 a page.
+export async function dubbedShows(page) {
+  const html = await fetchText(`${BASE}/filter?language=dub&page=${page}`);
+  return { shows: results(html), more: html.includes(`page=${page + 1}"`) };
+}
+
+function results(page) {
   // The top 10 sidebar repeats the result markup, so cut it off first.
   const main = page.split('id="main-sidebar"')[0];
-  const results = [];
+  const list = [];
   for (const block of main.split('<div class="film-poster">').slice(1)) {
     const m = block.match(/<h3 class="film-name">\s*<a href="[^"]*\/([^"/]*)"\s*title="([^"]*)"/);
     if (!m) continue;
-    results.push({
+    list.push({
       id: m[1],
       title: decodeEntities(m[2]),
       romaji: decodeEntities(block.match(/data-jname="([^"]*)"/)?.[1] ?? ""),
       cover: block.match(/<img[^>]*?src="(https:[^"]+)"/)?.[1] ?? null,
       count: Number(block.match(/tick-eps">\s*(\d+)/)?.[1]) || null,
+      dub: dubCount(block),
     });
   }
-  return results;
+  return list;
 }
 
 // Returns [{ epId, ep }] sorted by episode number.
@@ -60,6 +74,12 @@ export async function episodes(id) {
     if (m && m[3] === id) list.push({ epId: m[2], ep: m[1] });
   }
   return list.sort((a, b) => Number(a.ep) - Number(b.ep));
+}
+
+// How many episodes of a show have an English dub; null when the site does not say.
+export async function dubbed(id) {
+  const info = (await fetchText(`${BASE}/${id}`)).match(/film-stats[\s\S]{0,1500}/)?.[0];
+  return info ? dubCount(info) : null;
 }
 
 function deobfuscate(blob) {
@@ -94,11 +114,13 @@ export async function malId(id) {
   return found;
 }
 
-// Resolves one episode to { master, referer, subtitles: [{ lang, src }], times }, where times has
+// Resolves one episode to { master, referer, subtitles: [{ lang, src }], times, dub }, where times has
 // the start and end of the opening (op) and the ending (ed), in seconds, when the site knows them.
-export async function source(epId, mode = "sub") {
-  const embed = await embedUrl(epId, mode);
-  if (!embed) throw new Error(`No ZokoAnime ${mode} server for episode ${epId}`);
+// `dub` asks for the English dub; the answer has it false when the episode does not have one.
+export async function source(epId, dub = false) {
+  const dubEmbed = dub ? await embedUrl(epId, "dub") : null;
+  const embed = dubEmbed ?? (await embedUrl(epId, "sub"));
+  if (!embed) throw new Error(`No ZokoAnime server for episode ${epId}`);
   // The stream host wants the embed site as referer.
   const referer = embed.replace(/^(https?:\/\/[^/]*).*/, "$1/");
   const blob = (await fetchText(embed)).match(/window\.__P="([^"]*)"/)?.[1];
@@ -109,5 +131,5 @@ export async function source(epId, mode = "sub") {
   const { subtitles, skip } = JSON.parse(json);
   const part = (t) => (t?.end > t?.start ? [t.start, t.end] : undefined);
   const times = { op: part(skip?.intro), ed: part(skip?.outro) };
-  return { master, referer, subtitles: byLanguage(subtitles ?? []), times };
+  return { master, referer, subtitles: byLanguage(subtitles ?? []), times, dub: Boolean(dubEmbed) };
 }
