@@ -34,6 +34,7 @@ It works on Windows 10 and 11 (64-bit) and updates itself when you click **Updat
 - **What is new**: the latest episodes, what is popular, and each season with its dates.
 - **Search** by any name, or browse by year and tag, from 1940 to what is only announced.
 - **Favorites**, in a row of their own on the home screen.
+- **Watch history**: how many shows, episodes and hours you have watched.
 - **Your history stays on your computer.**
 
 ![Episodes of a show, with the choice between the original audio and the English dub](images/episodes.jpg)
@@ -99,7 +100,23 @@ On an episode, the right button also offers **Play from the start** when you sto
 
 </details>
 
+<details>
+<summary><b>See what you watched, and read more about a show</b></summary>
+
+Click the gear at the top right, then **Watch history**. It counts your shows, episodes and hours. For episodes marked by hand it uses the usual length of the show.
+
+The icons next to each show, also on its own page, open it on MyAnimeList, AniList, LiveChart or Kitsu, in your browser.
+
+</details>
+
 ## If something goes wrong
+
+<details>
+<summary><b>Find out what is not working</b></summary>
+
+Click the gear, then **Service health**. It tests your internet and every site anichip depends on, and says what stopped and since when. A red dot on the gear means something is not working. anichip checks again every minute and tells you when it is back.
+
+</details>
 
 <details>
 <summary><b>Windows blocks it and there is no "Run anyway"</b></summary>
@@ -111,7 +128,7 @@ That is Smart App Control, which some Windows 11 computers have on. It can block
 <details>
 <summary><b>An episode does not open, or is missing</b></summary>
 
-Wait a minute and try again, since the video site may be down. New episodes can take a few hours to appear after they air. If it keeps happening, check for an update.
+Look at **Service health**, in the gear: the video site may be down. New episodes can take a few hours to appear after they air. If it keeps happening, check for an update.
 
 </details>
 
@@ -148,4 +165,4 @@ anichip is an unofficial personal project. It hosts no videos: they are streamed
 
 Show details come from [AniList](https://anilist.co), and pictures from [TheTVDB](https://thetvdb.com) and ani.zip. The installer includes [Node.js](https://nodejs.org), [mpv](https://mpv.io) (GPL) and [hls.js](https://github.com/video-dev/hls.js), with their licenses in the `licenses` folder of the installed app.
 
-The license is [GPL-3.0](LICENSE): you may use, change and share anichip, and a changed version that you share must be open under the same license. `provider.mjs` is a port of code from [ani-cli](https://github.com/pystardust/ani-cli), which has that license too. The anime artwork, including the app icon and the pictures on this page, belongs to its owners and is not covered by it.
+The license is [GPL-3.0](LICENSE): you may use, change and share anichip, and a changed version that you share must be open under the same license. `provider.mjs` is a port of code from [ani-cli](https://github.com/pystardust/ani-cli), which has that license too. The anime artwork, including the app icon and the pictures on this page, belongs to its owners and is not covered by it. The same goes for the logos of MyAnimeList, AniList, LiveChart and Kitsu.

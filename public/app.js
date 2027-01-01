@@ -19,12 +19,23 @@ function remember(key, obj) {
 
 async function api(path, options) {
   const res = await fetch(path, options);
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) {
+    const service = res.headers.get("X-Service"); // the one to blame, when one is down
+    if (service) readHealth();
+    throw Object.assign(new Error(await res.text()), { service });
+  }
   return res.json();
 }
 
 function showError(err) {
-  view.append(el("p", { className: "status error", textContent: err.message }));
+  for (const p of view.querySelectorAll(".status")) if (p.textContent.endsWith("...")) p.remove(); // "Loading..."
+  view.append(el("p", { className: "status error" }, ...explained(err)));
+}
+// An error with the way to the health page, when one of the sites is down.
+const explained = (err) => [err.message, ...(err.service ? [" ", el("a", { href: "#/status", textContent: "See what is wrong" })] : [])];
+function notifyError(err) {
+  if (err.service) notify(err.message, false, () => { location.hash = "#/status"; }, "See what is wrong");
+  else notify(err.message);
 }
 
 async function getEpisodes(id) {
@@ -419,7 +430,7 @@ function posterPages(query, empty, ranked, source = "browse", card = seasonPoste
       draw();
     } catch (err) {
       if (!state.shows.length) list.replaceChildren();
-      status.textContent = err.message;
+      status.replaceChildren(...explained(err));
       moreButton.textContent = "Try again";
       moreButton.hidden = false;
       setTimeout(() => location.hash === here && !moreButton.hidden && moreButton.isConnected && load(), 20000);
@@ -493,7 +504,7 @@ async function renderLatest(days) {
       if (JSON.stringify(shows) !== shown) draw(shows);
       shown = JSON.stringify(shows);
     } catch (err) {
-      status.textContent = `${err.message} Trying again soon...`;
+      status.replaceChildren(...explained(err), " Trying again soon...");
       if (!shown) section.replaceChildren(head, status);
       setTimeout(() => location.hash === here && renderLatest(days), 20000);
       return;
@@ -505,17 +516,18 @@ async function renderLatest(days) {
 // The settings open right under their button, wherever the header puts it.
 const gear = document.getElementById("gear");
 gear.append(icon("gear"));
+document.getElementById("settings").addEventListener("click", (e) => { if (e.target.closest("a")) e.currentTarget.hidePopover(); });
 document.getElementById("settings").addEventListener("beforetoggle", (e) => {
   e.target.style.top = `${gear.getBoundingClientRect().bottom + 8}px`;
 });
 
 const toast = document.getElementById("toast");
 let toastTimer;
-function notify(text, stay, undo) {
-  toast.replaceChildren(text, ...(undo ? [button("undo", "Undo", () => { toast.hidden = true; undo(); }, "Undo")] : []));
+function notify(text, stay, act, label = "Undo") {
+  toast.replaceChildren(text, ...(act ? [button("act", label, () => { toast.hidden = true; act(); }, label)] : []));
   toast.hidden = false;
   clearTimeout(toastTimer);
-  if (!stay) toastTimer = setTimeout(() => { toast.hidden = true; }, undo ? 9000 : 5000);
+  if (!stay) toastTimer = setTimeout(() => { toast.hidden = true; }, act ? 9000 : 5000);
 }
 
 // The subtitle language, one choice for every show, kept on each device.
@@ -554,7 +566,7 @@ async function playInMpv(id, title, { ep, epId }, restart = false) {
     const { start, lang, dub } = await api(`/api/play?${new URLSearchParams(asked)}`, { method: "POST" });
     notify((asked.dub && !dub ? noDub(ep) : null) ?? missingSubtitles(lang) ?? `Playing episode ${ep} in mpv${start ? ` from ${clock(start)}` : ""}.`);
   } catch (err) {
-    notify(err.message);
+    notifyError(err);
   }
 }
 
@@ -576,7 +588,7 @@ async function continueShow(id, { title, last, eps, meta }) {
     if (!target) return notify("The next episode is not available yet.");
     await playInMpv(id, title, target);
   } catch (err) {
-    notify(err.message);
+    notifyError(err);
   }
 }
 
@@ -782,15 +794,16 @@ function isFavorite({ id, malId }) {
   return shelf.favorites.some((f) => (malId && f.malId === malId) || (id && f.id === id));
 }
 
+const ABOUT_HISTORY = /^(#\/?$|$|#\/(anime|show)\/|#\/stats$)/; // the pages to draw again when it changes
 // Changes something and shows how things are after it.
 async function change(path, params) {
   try {
     await api(`${path}?${new URLSearchParams(params)}`, { method: "POST" });
-    if (/^(#\/?$|$|#\/(anime|show)\/)/.test(location.hash)) await route();
+    if (ABOUT_HISTORY.test(location.hash)) await route();
     else shelve(await api("/api/progress"));
     return true;
   } catch (err) {
-    notify(err.message);
+    notifyError(err);
     return false;
   }
 }
@@ -806,7 +819,7 @@ async function setFavorite({ id, malId, title }, on) {
     drawFavorites();
     notify(on ? "Added to favorites." : "Removed from favorites.");
   } catch (err) {
-    notify(err.message);
+    notifyError(err);
   }
 }
 // The row of favorites on the home, when it is there.
@@ -957,6 +970,135 @@ async function renderHome() {
     posterRow(season.shows.filter((s) => !s.meta.movie)));
 }
 
+// The pages of a show on the sites about anime, as their icons. Only MyAnimeList has the id we have;
+// the others are looked up on the click.
+const SITES = { myanimelist: ["MyAnimeList", "svg"], anilist: ["AniList", "svg"], livechart: ["LiveChart", "png"], kitsu: ["Kitsu", "svg"] };
+function siteLinks(malId, title) {
+  const mal = `https://myanimelist.net/anime/${malId}`;
+  return el("div", { className: "sites" }, ...Object.entries(SITES).map(([key, [name, type]]) => {
+    const a = el("a", { href: mal, target: "_blank", rel: "noopener", title: name, ariaLabel: `${title} on ${name}` }, el("img", { src: `/sites/${key}.${type}`, alt: "" }));
+    if (key !== "myanimelist") {
+      a.addEventListener("click", async (e) => {
+        e.preventDefault();
+        const found = await api(`/api/links?${new URLSearchParams({ malId, title })}`).catch(() => null);
+        if (found) window.open(found[key], "_blank", "noopener");
+      });
+    }
+    return a;
+  }));
+}
+
+// Everything in the history in numbers, and each show with what was watched of it.
+const MINUTES = 24; // of an episode, while nobody says how long it is
+const hours = (seconds) => {
+  const minutes = Math.round(seconds / 60);
+  return [minutes >= 60 && `${Math.floor(minutes / 60).toLocaleString("en-US")} h`, (minutes < 60 || (minutes < 6000 && minutes % 60)) && `${minutes % 60} min`].filter(Boolean).join(" ");
+};
+async function renderStats() {
+  const here = location.hash;
+  if (!view.querySelector(".numbers")) view.replaceChildren(el("p", { className: "status", textContent: "Loading..." }));
+  const library = await api("/api/library");
+  if (location.hash !== here) return;
+  shelve(library);
+  drawnState = watchedState(library.shows);
+  const list = Object.entries(library.shows).map(([id, show]) => {
+    const eps = Object.values(show.eps);
+    const watched = eps.filter((e) => e.done).length;
+    // Of one marked by hand only the usual length is known.
+    const seconds = eps.reduce((sum, e) => sum + (e.done ? e.duration || (show.meta?.minutes ?? MINUTES) * 60 : e.time), 0);
+    return { id, show, watched, seconds, finished: Boolean(show.meta?.total && watched >= show.meta.total) };
+  }).sort((a, b) => b.show.updatedAt - a.show.updatedAt);
+  const sum = (key) => list.reduce((n, s) => n + Number(s[key]), 0);
+  const number = (label, value) => el("div", {}, el("strong", { textContent: value }), el("small", { textContent: label }));
+  const row = ({ id, show, watched, seconds, finished }) => {
+    const { meta, malId } = show;
+    const href = `#/anime/${id}`;
+    const total = meta?.total;
+    return tinted(el("article", { show: { id }, className: isFavorite({ id, malId }) ? "fav" : "" },
+      ...(meta?.banner ? [el("img", { className: "art", src: meta.banner, alt: "", loading: "lazy" })] : []),
+      el("a", { className: "pic", href, ariaLabel: nameOf(show) }, cover(show)),
+      el("div", {}, el("h3", {}, el("a", { href, textContent: nameOf(show) })),
+        el("small", {}, finished ? el("b", { textContent: "Finished" }) : `${watched}${total ? ` of ${total}` : ""} episode${(total ?? watched) === 1 ? "" : "s"}`, ` · ${hours(seconds)}`),
+        ...(malId ? [siteLinks(malId, show.title)] : []))), meta);
+  };
+  view.className = "full";
+  view.replaceChildren(
+    el("section", {}, el("div", { className: "head" }, el("h1", { textContent: "Watch history" })),
+      el("div", { className: "numbers" }, number("Anime", list.length), number("Finished", sum("finished")), number("Episodes watched", sum("watched").toLocaleString("en-US")), number("Time watching", hours(sum("seconds"))))),
+    el("section", { className: "panel" }, el("div", { className: "head" }, heading("list", "What you watched")),
+      list.length ? el("div", { className: "cards" }, ...list.map(row)) : el("p", { className: "status", textContent: "Nothing yet. What you watch here is counted." })));
+}
+
+// The sites anichip depends on, in the order of the health page: name, and what stops without it.
+const SERVICES = {
+  internet: ["Your internet", "Nothing opens without it."],
+  site: ["Search and episodes", "Shows cannot be found and their episodes do not open."],
+  video: ["Video", "Episodes do not open."],
+  anilist: ["Covers and seasons", "Season, Popular and the details of shows stop updating. What was already loaded still shows."],
+  anizip: ["Episode pictures and dates", "Episodes show without their picture, title and date."],
+  aniskip: ["Skip opening and ending", "The skip buttons are missing in some episodes."],
+  github: ["App updates", "New versions are not announced."],
+};
+const LABELS = { ok: "Working", slow: "Slow", down: "Not working", unknown: "Not checked" };
+let health = []; // as the server last sent it, see status.mjs
+const isBad = ({ state }) => state === "down" || state === "slow";
+function setHealth(now) {
+  const back = now.filter((s) => s.state === "ok" && health.some((h) => h.key === s.key && h.state === "down"));
+  health = now;
+  const worst = ["down", "slow"].find((state) => now.some((s) => s.state === state)) ?? "ok";
+  gear.dataset.health = worst;
+  const line = document.querySelector('#settings a[href="#/status"]');
+  line.dataset.health = worst;
+  line.querySelector("small").textContent = { ok: "No problems seen", slow: "Something is slow", down: "Something is not working" }[worst];
+  if (back.length) notify(`${back.map((s) => SERVICES[s.key][0]).join(", ")}: working again.`);
+  drawHealth();
+}
+const readHealth = () => api("/api/status").then(setHealth, () => {});
+const testService = (key) => api(`/api/status?key=${key}`, { method: "POST" }).catch(() => null);
+// Every minute: what the server noticed, and the ones with a problem are tested.
+async function checkAgain() {
+  if (document.hidden) return;
+  await readHealth();
+  const waiting = health.some(isBad) ? health.filter((s) => isBad(s) || s.reason) : [];
+  await Promise.all(waiting.map((s) => testService(s.key)));
+  if (waiting.length) await readHealth();
+}
+let testing = new Set();
+function drawHealth() {
+  const box = document.getElementById("services");
+  if (!box) return;
+  const at = (time) => {
+    const date = new Date(time);
+    const hour = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    return date.toDateString() === new Date().toDateString() ? hour : `${dayMonth(date)}, ${hour}`;
+  };
+  const down = health.filter(isBad).length;
+  document.getElementById("summary").textContent = testing.size ? "Checking..." : down ? `${down} of ${health.length} with a problem.` : health.every((s) => s.state === "ok") ? "Everything is working." : "Not everything could be checked.";
+  box.replaceChildren(...health.map((s) => {
+    const [name, effect] = SERVICES[s.key];
+    const checking = testing.has(s.key);
+    return el("li", { className: checking ? "checking" : s.state },
+      el("div", {}, el("b", { textContent: name }), ...(!checking && s.reason ? [el("small", { textContent: isBad(s) ? `${s.reason} ${s.state === "down" ? effect : ""}` : s.reason })] : [])),
+      el("span", {}, checking ? "Checking" : LABELS[s.state], ...(!checking && s.since ? [el("small", { textContent: `since ${at(s.since)}` })] : [])));
+  }));
+}
+async function renderStatus() {
+  const again = button("", "Check again", () => check(), "Check again");
+  const check = async () => {
+    again.disabled = true;
+    testing = new Set(Object.keys(SERVICES));
+    drawHealth();
+    await Promise.all(Object.keys(SERVICES).map((key) => testService(key).then(async () => { testing.delete(key); await readHealth(); })));
+    again.disabled = false;
+  };
+  view.className = "";
+  view.replaceChildren(el("div", { className: "head" }, el("h1", { textContent: "Service health" }), again), el("p", { id: "summary", className: "status" }),
+    el("section", { className: "panel" }, el("ul", { id: "services" })),
+    el("p", { className: "status", textContent: "anichip uses these sites but does not run them, so it cannot tell when one will be back. While one is not working it checks again every minute. Times count from when anichip noticed." }));
+  await readHealth();
+  await check();
+}
+
 async function renderImport() {
   view.replaceChildren(el("h1", { textContent: "Import" }), el("p", { className: "status", textContent: "Reading MyAnimeList and ani-cli..." }));
   const here = location.hash;
@@ -983,7 +1125,7 @@ async function renderImport() {
       location.hash = "#/";
     } catch (err) {
       button.disabled = false;
-      notify(err.message);
+      notifyError(err);
     }
   });
   view.replaceChildren(
@@ -1055,7 +1197,7 @@ async function renderShow(query, dubFirst) {
   const similar = el("section", { className: "panel", hidden: true });
   view.className = "full";
   view.replaceChildren(
-    about(hero(show, facts, next, ...(next ? [playButton(id, show, next)] : []), ...(state ? [el("strong", { textContent: state })] : []),
+    about(hero(show, facts, next, ...(next ? [playButton(id, show, next)] : []), ...(state ? [el("strong", { textContent: state })] : []), ...(malId ? [siteLinks(malId, title)] : []),
       // The provider sometimes files a show under another id; its own search still finds it.
       ...(!list.length && meta?.out !== 0 ? [el("a", { href: `#/search/${encodeURIComponent(title)}`, className: "button", textContent: "Search for it by name" })] : [])), { id, malId, title }),
     el("div", { className: "split" },
@@ -1258,6 +1400,8 @@ function route(from) {
   if (parts[0]) view.className = "";
   if (parts[0] === "watch" && parts[1] && parts[2]) return renderWatch(parts[1], parts[2], from);
   if (parts[0] === "import") return renderImport().catch(fail);
+  if (parts[0] === "stats") return renderStats().catch(fail);
+  if (parts[0] === "status") return renderStatus().catch(fail);
   return renderHome().catch(fail);
 }
 
@@ -1313,10 +1457,12 @@ window.addEventListener("hashchange", () => {
 // Coming back from mpv: show the new position. Only when something changed, because the click that
 // brings the window to the front would hit a page being replaced and do nothing.
 window.addEventListener("focus", async () => {
-  if (!/^(#\/?$|$|#\/(anime|show)\/)/.test(location.hash)) return;
+  if (!ABOUT_HISTORY.test(location.hash)) return;
   const here = location.hash;
   const now = await api("/api/library").catch(() => null);
   if (now && location.hash === here && watchedState(now.shows) !== drawnState) route();
 });
+readHealth();
+setInterval(checkAgain, 60000);
 api("/api/progress").then(shelve, () => {}); // for the stars and menus of the pages that do not ask for it
 route();

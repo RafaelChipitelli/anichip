@@ -7,6 +7,7 @@ import { REFRESH, keep, put } from "./cache.mjs";
 import { isPlaying, persist, progress, write } from "./mpv.mjs";
 import { DATA } from "./paths.mjs";
 import { dubbed, episodes, malId, search } from "./provider.mjs";
+import { ask, failure } from "./status.mjs";
 
 const CONFIG = join(DATA, "config.json");
 const HISTORY = join(homedir(), ".local", "state", "ani-cli", "ani-hsts");
@@ -15,18 +16,17 @@ const WATCHING = 1; // MyAnimeList status codes
 const COMPLETED = 2;
 const DROPPED = 4;
 
-const FIELDS = `idMal format title { english romaji } synonyms coverImage { extraLarge color } genres bannerImage episodes status
+const FIELDS = `idMal format title { english romaji } synonyms coverImage { extraLarge color } genres bannerImage episodes duration status
   description averageScore season seasonYear startDate { year month day } studios(isMain: true) { nodes { name } }
   nextAiringEpisode { episode airingAt }`;
 
 async function anilistData(query, variables) {
-  const res = await fetch("https://graphql.anilist.co", {
+  const res = await ask("anilist", "https://graphql.anilist.co", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query, variables }),
-    signal: AbortSignal.timeout(15000),
   });
-  if (res.status === 429) throw new Error("AniList is busy. Try again in a minute.");
+  if (res.status === 429) throw failure("anilist", new Error("AniList is busy. Try again in a minute."), 429);
   if (!res.ok) throw new Error(`AniList answered HTTP ${res.status}`);
   return (await res.json()).data;
 }
@@ -49,6 +49,7 @@ const toMeta = (m) => ({
   banner: m.bannerImage,
   out: released(m),
   total: m.episodes,
+  minutes: m.duration, // of an episode
   next: m.nextAiringEpisode,
   start: m.startDate,
   season: m.season && m.seasonYear ? { year: m.seasonYear, season: m.season.toLowerCase() } : null,
@@ -207,10 +208,21 @@ export async function show({ id = null, malId: mal = null }) {
 }
 
 async function aniZip(mal) {
-  const res = await fetch(`https://api.ani.zip/mappings?mal_id=${mal}`, { signal: AbortSignal.timeout(15000) });
+  const res = await ask("anizip", `https://api.ani.zip/mappings?mal_id=${mal}`);
   if (res.status === 404) return {};
   if (!res.ok) throw new Error(`ani.zip answered HTTP ${res.status}`);
   return res.json();
+}
+
+// The page of a show on other sites. Without its id there, a search for it.
+export async function links(mal, title) {
+  const { mappings: m = {} } = await keep(`mappings ${mal}`, async () => ({ mappings: (await aniZip(mal)).mappings ?? {} }), 24 * 60 * 60 * 1000).catch(() => ({}));
+  const q = encodeURIComponent(title);
+  return {
+    anilist: m.anilist_id ? `https://anilist.co/anime/${m.anilist_id}` : `https://anilist.co/search/anime?search=${q}`,
+    livechart: m.livechart_id ? `https://www.livechart.me/anime/${m.livechart_id}` : `https://www.livechart.me/search?q=${q}`,
+    kitsu: m.kitsu_id ? `https://kitsu.app/anime/${m.kitsu_id}` : `https://kitsu.app/anime?text=${q}`,
+  };
 }
 
 // Promotional art made to be a background, 1280 pixels wide or more: the best liked ones on the

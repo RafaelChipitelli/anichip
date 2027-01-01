@@ -6,6 +6,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { DATA, MPV, ROOT } from "./paths.mjs";
 import { episodes, fetchText, malId, source } from "./provider.mjs";
+import { ask } from "./status.mjs";
 import { pick } from "./subtitles.mjs";
 
 const FILE = join(DATA, "progress.json");
@@ -114,7 +115,7 @@ async function missingTimes(id, ep, times) {
   const mal = types.length && (await malId(id));
   if (!mal) return times;
   const query = `${types.map((type) => `types[]=${type}`).join("&")}&episodeLength=0`;
-  const res = await fetch(`https://api.aniskip.com/v2/skip-times/${mal}/${ep}?${query}`, { signal: AbortSignal.timeout(10000) });
+  const res = await ask("aniskip", `https://api.aniskip.com/v2/skip-times/${mal}/${ep}?${query}`, { signal: AbortSignal.timeout(10000) });
   const { results = [] } = await res.json();
   const found = results.map((r) => [r.skipType, [r.interval.startTime, r.interval.endTime, r.episodeLength]]);
   return { ...Object.fromEntries(found), ...Object.fromEntries(Object.entries(times).filter(([, t]) => t)) };

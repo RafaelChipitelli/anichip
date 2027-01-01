@@ -64,6 +64,11 @@ class Window : Form {
       web.CoreWebView2.PermissionRequested += delegate(object s, CoreWebView2PermissionRequestedEventArgs p) {
         if (p.PermissionKind == CoreWebView2PermissionKind.ClipboardRead && p.Uri.StartsWith(address)) p.State = CoreWebView2PermissionState.Allow;
       };
+      // Links to other sites open in the person's browser.
+      web.CoreWebView2.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs n) {
+        n.Handled = true;
+        if (n.Uri.StartsWith("https://")) Process.Start(n.Uri).Dispose();
+      };
       web.CoreWebView2.NavigationCompleted += Arrived;
       web.CoreWebView2.ProcessFailed += delegate(object s, CoreWebView2ProcessFailedEventArgs f) {
         if (f.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) web.CoreWebView2.Reload();

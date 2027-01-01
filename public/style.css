@@ -89,6 +89,19 @@ header form::before { content: ""; position: absolute; left: 10px; top: 50%; wid
 #settings select { width: 180px; height: var(--control); padding: 0 8px; border: 0; border-radius: 8px; background: var(--fill-2); font-size: 13px; }
 #settings select:hover { background: var(--fill-3); }
 #settings option { background: var(--fill-2); }
+#settings a { display: flex; align-items: center; justify-content: space-between; min-height: 44px; border-top: 1px solid var(--line); color: var(--text); font-size: 14px; text-decoration: none; }
+#settings a::after { content: ""; width: 8px; height: 8px; margin: 0 4px 0 auto; border: solid var(--muted); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+#settings a:hover::after { border-color: var(--text); }
+#settings a small { margin: 0 12px 0 auto; color: var(--muted); font-size: 13px; }
+/* A dot on the gear while something is slow or not working. */
+#gear { position: relative; }
+#gear[data-health="down"]::after, #gear[data-health="slow"]::after { content: ""; position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 2px var(--bg); }
+#gear[data-health="slow"]::after { background: var(--gold); }
+#settings a[data-health] small::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--good); }
+#settings a[data-health="down"] small::before { background: var(--bad); }
+#settings a[data-health="slow"] small::before { background: var(--gold); }
+#settings a[data-health="down"] small { color: var(--bad); }
+#settings a[data-health="slow"] small { color: var(--gold); }
 @media (hover: none) { #settings select { font-size: 16px; } } /* as the inputs below */
 
 #update { display: flex; align-items: center; gap: 10px; margin-left: auto; padding: 3px 3px 3px 12px; border-radius: 999px; background: var(--fill-2); box-shadow: 0 0 0 1px var(--line); font-size: 13px; font-weight: 500; white-space: nowrap; }
@@ -345,6 +358,39 @@ video::cue {
 .status:empty { display: none; }
 .error { color: var(--bad); }
 
+/* Service health */
+#services { list-style: none; margin: 0; padding: 0; }
+#services li { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 10px 4px; --dot: var(--muted); }
+#services li + li { border-top: 1px solid var(--line); }
+#services li::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--dot); }
+#services .ok { --dot: var(--good); }
+#services .slow { --dot: var(--gold); }
+#services .down { --dot: var(--bad); }
+#services .checking::before { animation: breathe 0.6s infinite alternate ease-in-out; }
+#services div { flex: 1; min-width: 0; }
+#services b { font-weight: 600; }
+#services small { display: block; color: var(--muted); font-size: 13px; }
+#services span { flex: none; color: var(--dot); font-size: 13px; font-weight: 600; text-align: right; }
+#services span small { font-weight: 400; }
+.status a { color: var(--text); }
+
+/* Watch history */
+.numbers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+@media (max-width: 760px) { .numbers { grid-template-columns: 1fr 1fr; } }
+.numbers > div { display: grid; gap: 2px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.numbers strong { font-family: var(--display); font-size: 30px; line-height: 1.15; letter-spacing: -.02em; }
+.numbers small { color: var(--muted); font-size: 13px; }
+.cards small b { color: var(--good); font-weight: 600; }
+
+/* The icons of the sites about anime */
+.sites { display: flex; gap: 8px; }
+.sites a { display: block; border-radius: 8px; transition: filter .12s var(--ease); }
+.sites a:hover { filter: brightness(1.25); }
+.sites img { display: block; width: 32px; height: 32px; border-radius: 8px; box-shadow: 0 0 0 1px #ffffff1f; }
+.hero .row .sites:not(:first-child) { margin-left: 8px; }
+.cards .sites { position: relative; z-index: 1; gap: 6px; margin-top: 6px; }
+.cards .sites img { width: 24px; height: 24px; border-radius: 6px; }
+
 /* The phone's history */
 ul.list { list-style: none; margin: 0; padding: 0; }
 ul.list a { display: block; padding: 12px 0; color: var(--text); font-weight: 600; text-decoration: none; }
@@ -374,7 +420,7 @@ summary { padding: 12px 0; cursor: pointer; }
 #menu hr { margin: 6px 4px; border: 0; border-top: 1px solid var(--line); }
 
 #toast:has(button) { padding: 6px 6px 6px 18px; }
-#toast .undo { min-height: 30px; margin-left: 14px; padding: 0 14px; border-radius: 8px; background: var(--fill-3); font-size: 14px; }
+#toast .act { min-height: 30px; margin-left: 14px; padding: 0 14px; border-radius: 8px; background: var(--fill-3); font-size: 14px; }
 #toast { position: fixed; left: 50%; bottom: 26px; z-index: 70; transform: translateX(-50%); margin: 0; width: max-content; max-width: 90vw; padding: 11px 18px; border-radius: 12px; background: var(--fill-2); box-shadow: 0 0 0 1px #ffffff17, 0 12px 32px #0000008c; font-weight: 500; }
 
 @media (max-width: 1000px) { .who { flex-wrap: wrap; } .who > div:nth-child(2) { flex-basis: 50%; } .stats { margin-left: 0; } }

@@ -7,6 +7,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { stop } from "./mpv.mjs";
 import { DATA, ROOT, installed } from "./paths.mjs";
+import { ask } from "./status.mjs";
 
 const FILES = "https://github.com/RafaelChipitelli/anichip/releases/latest/download";
 const KEY = createPublicKey({ key: Buffer.from("MCowBQYDK2VwAyEA6fRASEcz4Uy07losBx/xRxx1CPLgArhyk9dfRGx6x48=", "base64"), format: "der", type: "spki" });
@@ -14,7 +15,7 @@ const FOLDER = join(DATA, "update");
 const current = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
 
 async function latest() {
-  const res = await fetch(`${FILES}/update.json`, { signal: AbortSignal.timeout(10000) });
+  const res = await ask("github", `${FILES}/update.json`, { signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error(`Could not check for updates (${res.status}).`);
   const { version, sha256, signature } = await res.json();
   if (!verify(null, Buffer.from(`${version} ${sha256}`), KEY, Buffer.from(signature, "base64"))) {

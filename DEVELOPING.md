@@ -110,6 +110,8 @@ terminal), and Safari in HTTPS-Only mode refuses it.
   the provider by title and confirms it by MyAnimeList id; when that fails, the page links to the
   search. Marking an episode as watched marks the ones before it too, and unmarking it also
   unmarks the ones after it.
+- `status.mjs` knows which of the outside sites work. Requests to them go through its `ask()`: one that fails
+  gets its site tested, and only the test decides what the Service health page and the errors say.
 - The page has its own right-click menu (`showMenu` in `public/app.js`), and favorites are saved in
   `.data/favorites.json`. A show removed from the history can be put back until the server stops.
 - A show's page gets the picture, title and date of each episode from ani.zip, and "More like this" from

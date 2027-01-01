@@ -2,6 +2,7 @@
 // Ported from the hianime_* functions of ani-cli 5.1.7 (~/scoop/apps/ani-cli/current/ani-cli).
 // When this breaks, update ani-cli first (`scoop update ani-cli`) and diff those functions.
 
+import { ask, failure } from "./status.mjs";
 import { byLanguage } from "./subtitles.mjs";
 
 const BASE = "https://hianime.at";
@@ -14,14 +15,16 @@ const EMBED_KEY = Buffer.from("otaku-embed-v1");
 export async function fetchText(url, referer, retry = true) {
   const headers = { "User-Agent": UA };
   if (referer) headers.Referer = referer;
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
+  const site = url.startsWith(BASE) ? "site" : "video";
+  const res = await ask(site, url, { headers });
   if (res.status === 429 && retry) {
     const wait = Math.min(Number(res.headers.get("retry-after")) || 30, 60);
     await new Promise((resolve) => setTimeout(resolve, wait * 1000));
     return fetchText(url, referer, false);
   }
   const text = await res.text();
-  if (/<title>Just a moment/i.test(text)) throw new Error(`Blocked by Cloudflare: ${url}`);
+  if (/<title>Just a moment/i.test(text)) throw failure(site, new Error(`Blocked by Cloudflare: ${url}`), 403);
+  if (res.status === 429) throw failure(site, new Error("HTTP 429"), 429);
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
   return text;
 }

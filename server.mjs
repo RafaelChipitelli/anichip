@@ -10,9 +10,10 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { extname, join } from "node:path";
-import { allTags, backdrops, browse, canImport, extras, favorite, favorites, forget, importOptions, importShows, latest, library, mark, recommended, restore, searchShows, show, warm } from "./library.mjs";
+import { allTags, backdrops, browse, canImport, extras, favorite, favorites, forget, importOptions, importShows, latest, library, links, mark, recommended, restore, searchShows, show, warm } from "./library.mjs";
 import { play, progress } from "./mpv.mjs";
 import { DATA, ROOT } from "./paths.mjs";
+import { explain, status, test } from "./status.mjs";
 import { pick } from "./subtitles.mjs";
 import { check, update } from "./update.mjs";
 import { UA, dubbedShows, episodes, fetchText, source } from "./provider.mjs";
@@ -110,12 +111,13 @@ function positionCues(vtt, line) {
   return vtt.replace(/^((?:\d+:)?\d+:\d+\.\d+\s+-->\s+(?:\d+:)?\d+:\d+\.\d+)[^\n\r]*/gm, `$1 line:${line}%,end`);
 }
 
-const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".ico": "image/x-icon" };
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".png": "image/png" };
 const STATIC = {
   "/": "public/index.html",
   "/app.js": "public/app.js",
   "/style.css": "public/style.css",
   "/app.ico": "public/app.ico",
+  ...Object.fromEntries(["myanimelist.svg", "anilist.svg", "livechart.png", "kitsu.svg"].map((f) => [`/sites/${f}`, `public/sites/${f}`])),
   "/vendor/hls.min.js": "node_modules/hls.js/dist/hls.min.js",
 };
 
@@ -178,6 +180,13 @@ async function handle(req, res) {
   }
 
   if (path === "/api/progress") return json(res, { mpv: isThisComputer(req), shows: progress, favorites });
+  // All the services as they are known, or, with POST, one of them tested now.
+  if (path === "/api/status") {
+    const key = url.searchParams.get("key");
+    if (req.method !== "POST") return json(res, status());
+    return status().some((s) => s.key === key) ? json(res, await test(key, true)) : send(res, 404, "Not found.");
+  }
+  if (path === "/api/links") return json(res, await links(Number(url.searchParams.get("malId")), url.searchParams.get("title") ?? ""));
   if (path === "/api/extras") return json(res, await extras(Number(url.searchParams.get("malId"))));
   if (path === "/api/recommended") return json(res, isThisComputer(req) ? await recommended() : []);
   if (path === "/api/backdrops") return json(res, await backdrops(Number(url.searchParams.get("malId"))));
@@ -242,9 +251,11 @@ createServer((req, res) => {
       console.log(`${res.statusCode}${end} ${req.method} ${req.url.split("?")[0].slice(0, 28)} ${req.headers.range ?? ""} ${Date.now() - start}ms ${ua}`);
     });
   }
-  handle(req, res).catch((err) => {
+  handle(req, res).catch(async (err) => {
     console.error(`${req.method} ${req.url.slice(0, 80)}: ${err.message}`);
-    if (!res.headersSent) send(res, 502, err.message);
+    if (res.headersSent) return;
+    const { text, service } = await explain(err);
+    send(res, 502, text, undefined, service && { "X-Service": service });
   });
 }).listen(PORT, HOST, () => {
   const lan = Object.values(networkInterfaces()).flat()
