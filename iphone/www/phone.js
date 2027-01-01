@@ -446,6 +446,7 @@ if (testVideo) {
   // A whole history goes to GitHub in one request (sync.mjs). Without a key the answer is 401 or 404.
   setTimeout(() => fetch("https://api.github.com/repos/x/y/contents/z", { method: "PUT", body: "+".repeat(400000) })
     .then((r) => tell("log", `large request: ${r.status}`), (err) => tell("log", `large request: ${err}`)), 8000);
+  setTimeout(() => refresh().then(() => tell("log", "refreshed")), 13000);
   setTimeout(() => { location.hash = "#/show/52991"; }, 20000);
   setTimeout(() => openPlayer("test-1", "Test video", { ep: "1", test: { master: testVideo, referer: null, dub: false, times: { op: [2, 60] },
     subtitles: [{ lang: "English", src: "https://raw.githubusercontent.com/RafaelChipitelli/anichip/iphone-test/iphone/test.vtt" }] } }), 40000);

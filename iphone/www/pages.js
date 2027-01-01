@@ -157,6 +157,60 @@ showError = (err) => {
 };
 addEventListener("online", () => { if (view.querySelector(".again")) route(); });
 
+// Pulling the page down from its top loads it again: first what the other devices did, then the lists
+// older than a minute. The iPhone taps the finger (App.swift) when it starts.
+const PULL = 110; // how far the finger goes
+const pullMark = el("div", { id: "pull", ariaHidden: "true", innerHTML: '<svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 1-7.4 5"/></svg>' });
+document.body.append(pullMark);
+const pullTo = (far) => pullMark.style.setProperty("--far", far);
+let refreshing = false;
+async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
+  tell("tap", true);
+  pullMark.classList.add("busy");
+  pullTo(1);
+  const here = location.hash;
+  const load = async () => {
+    const { renew } = await engine;
+    await Promise.race([api("/api/sync", { method: "POST" }).then(showSync), wait(5000)]);
+    if (location.hash !== here || closePlayer) return;
+    for (const id of Object.keys(episodeCache)) delete episodeCache[id];
+    renew();
+    await route();
+  };
+  await Promise.all([Promise.race([load().catch((err) => tell("log", `refresh: ${err}`)), wait(12000)]), wait(800)]);
+  pullMark.classList.remove("busy");
+  pullTo(0);
+  refreshing = false;
+}
+let pull = null; // { x, y } of the finger when the page was at its top
+const pullMove = (x, y) => {
+  if (!pull || refreshing) return;
+  if (scrollY > 0) { pull = { x, y }; return pullTo(0); }
+  const by = y - pull.y;
+  if (by < 2 * Math.abs(x - pull.x)) return pullTo(0);
+  pullTo(Math.min(1, Math.max(0, (by - 20) / (PULL - 20))));
+  if (by < PULL) return;
+  pull = null;
+  refresh();
+};
+const pullEnd = () => {
+  pull = null;
+  pullMark.classList.remove("held");
+  if (!refreshing) pullTo(0);
+};
+const pullStart = (x, y, target) => {
+  const typing = view.querySelector("input")?.value || document.activeElement?.matches("input");
+  if (refreshing || closePlayer || typing || target.closest("#menu, #settings, #suggest, nav")) return;
+  pull = { x, y };
+  pullMark.classList.add("held");
+};
+addEventListener("touchstart", ({ touches, target }) => (touches.length > 1 ? pullEnd() : pullStart(touches[0].clientX, touches[0].clientY, target)), { passive: true });
+addEventListener("touchmove", ({ touches: [t] }) => pullMove(t.clientX, t.clientY), { passive: true });
+addEventListener("touchend", pullEnd);
+addEventListener("touchcancel", pullEnd);
+
 // Another device hears of what was watched here soon, and the page of what was watched there when the
 // app comes back to the front.
 const syncNow = async () => (await engine).syncChanges();

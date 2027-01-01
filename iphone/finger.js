@@ -19,12 +19,20 @@ const move = ({ box, across }, by) => {
   return box[key] !== before;
 };
 
+// The page gives a little when it is pulled down from its top.
+const stretch = (by) => {
+  const view = document.getElementById("view");
+  view.style.transition = by ? "" : "translate .3s";
+  view.style.translate = by ? `0 ${by}px` : "";
+};
+
 addEventListener("dragstart", (e) => e.preventDefault());
 addEventListener("pointerdown", (e) => {
   cancelAnimationFrame(coasting);
   dragged = false;
   if (e.pointerType !== "mouse" || e.button || e.target.closest("input, select, .slide")) return;
   press = { x: e.clientX, y: e.clientY, node: e.target, trail: [] };
+  pullStart(e.clientX, e.clientY, e.target);
   if (e.target.closest(".row-posters")) e.stopImmediatePropagation(); // app.js drags those, without the throw
 }, true);
 addEventListener("pointermove", (e) => {
@@ -41,10 +49,16 @@ addEventListener("pointermove", (e) => {
   const at = press.across ? e.clientX : e.clientY;
   press.trail.push({ at, when: e.timeStamp });
   move(press, press.at - at);
+  if (!press.across && press.box === document.scrollingElement) {
+    pullMove(e.clientX, e.clientY);
+    stretch(scrollY > 0 ? 0 : Math.max(0, at - (press.top ??= at)) * 0.4);
+  }
   press.at = at;
 }, true);
 addEventListener("pointerup", (e) => {
   const thrown = press?.box && press;
+  pullEnd();
+  stretch(0);
   press = null;
   if (!thrown) return;
   const recent = thrown.trail.filter((t) => e.timeStamp - t.when < 90);
@@ -63,7 +77,7 @@ addEventListener("pointerup", (e) => {
   };
   coasting = requestAnimationFrame(coast);
 }, true);
-addEventListener("pointercancel", () => { press = null; });
+addEventListener("pointercancel", () => { press = null; pullEnd(); stretch(0); });
 addEventListener("click", (e) => {
   if (!dragged) return;
   dragged = false;

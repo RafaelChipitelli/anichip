@@ -9,6 +9,7 @@ export { missingTimes, save, startOf } from "./mpv.mjs";
 export { UA, fetchText, source } from "./provider.mjs";
 export { pick } from "./subtitles.mjs";
 export { explain };
+export { renew } from "./cache.mjs";
 export { syncChanges } from "./sync.mjs";
 
 const shelf = (shows) => ({ mpv: true, canImport: false, shows, favorites });

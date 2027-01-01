@@ -28,12 +28,17 @@ export function put(key, value) {
   }, 3000);
 }
 
+// Someone asked for the newest: for a moment, lists older than a minute are not good enough.
+let renewed = 0;
+export const renew = () => { renewed = Date.now(); };
+
 // The value of `key`, from `load` when there is none. Older than `time` it is fetched again:
 // meanwhile the old one is returned, unless it is over a day old or `fresh` asks to wait.
 // An old value also stands in when the fetch fails.
 export async function keep(key, load, time = REFRESH, fresh = false) {
   const hit = kept.get(key);
-  if (hit && Date.now() - hit.at < time) return hit.value;
+  if (hit && time <= REFRESH && Date.now() - renewed < 5000 && hit.at < renewed - 60000) fresh = true;
+  else if (hit && Date.now() - hit.at < time) return hit.value;
   if (!running.has(key)) {
     running.set(key, (async () => {
       try {

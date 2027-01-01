@@ -53,6 +53,7 @@ The iPhone app does not update itself. Download [anichip.ipa](https://github.com
 | Hear the English dub | Choose **English dub** on the page of the show |
 | Add a favorite | Tap the star on the page of the show |
 | See more options | Hold your finger on a show or an episode |
+| Load the page again | Pull it down from the top |
 | Go back | Tap the arrow, or swipe from the left edge |
 
 ## Link the computer and the iPhone

@@ -21,6 +21,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
   private var page: WKWebView!
   private var playing = false
+  private let finger = UIImpactFeedbackGenerator(style: .medium)
 
   override func loadView() {
     let config = WKWebViewConfiguration()
@@ -28,11 +29,12 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
     config.mediaTypesRequiringUserActionForPlayback = []
     config.preferences.javaScriptCanOpenWindowsAutomatically = true // the links to other sites are looked up first
     config.setURLSchemeHandler(Files(), forURLScheme: "anichip")
-    for name in ["save", "player", "awake", "log"] { config.userContentController.add(self, name: name) }
+    for name in ["save", "player", "awake", "tap", "log"] { config.userContentController.add(self, name: name) }
     page = WKWebView(frame: .zero, configuration: config)
     page.isOpaque = false
     page.backgroundColor = UIColor(red: 0.043, green: 0.043, blue: 0.047, alpha: 1)
     page.scrollView.contentInsetAdjustmentBehavior = .never // the page leaves the room itself
+    page.scrollView.alwaysBounceVertical = true // a short page can be pulled down too
     page.allowsBackForwardNavigationGestures = true
     page.allowsLinkPreview = false // holding a show opens the menu of the page
     page.navigationDelegate = self
@@ -65,6 +67,7 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
     switch message.name {
     case "player": setPlaying(message.body as? Bool ?? false)
     case "awake": UIApplication.shared.isIdleTimerDisabled = message.body as? Bool ?? false // only while it plays
+    case "tap": finger.impactOccurred() // felt by the finger that pulls the page down
     case "save":
       guard let file = message.body as? [String: String], let name = file["name"], let text = file["text"] else { return }
       Saved.write(name, text)
