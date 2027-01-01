@@ -766,11 +766,11 @@ function showCard([id, show, next]) {
       el("div", {}, name, el("small", { textContent: `Up to date. Episode ${meta.next.episode}:` }), el("strong", { textContent: airsText(meta.next) }))), meta);
   }
   const verb = `${next.time ? "Continue" : "Watch"} ${nameOf(show)}`;
-  // The play button covers the whole card (see .go in style.css), except the link to the episodes.
+  // The play button covers the whole card (see .go in style.css), except the name, which opens the show.
   return tinted(el("article", { className: `ready${star}`, show: { id } }, ...art,
     el("div", { className: "pic" }, cover(show)),
-    el("div", {}, el("h3", { textContent: nameOf(show) }), el("strong", { textContent: episodeOf(next, meta) }),
-      el("small", {}, next.time ? `Stopped at ${clock(next.time)}` : "Ready to watch", " · ", el("a", { href, textContent: "All episodes" })),
+    el("div", {}, name, el("strong", { textContent: episodeOf(next, meta) }),
+      el("small", { textContent: next.time ? `Stopped at ${clock(next.time)}` : "Ready to watch" }),
       ...(next.time ? [bar(next)] : [])),
     button("go", verb, () => continueShow(id, show), icon("play"))), meta);
 }
