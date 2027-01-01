@@ -2,7 +2,7 @@
 
 An anime player for Windows. Pick a show, press play, and it remembers where you stopped.
 
-### [<img src="images/download.svg" width="24" align="absmiddle" alt=""> Download anichip](https://github.com/RafaelChipitelli/anichip/releases/latest/download/anichip-setup.exe)
+### <picture><img src="images/download.svg" width="24" align="absmiddle" alt=""></picture> [Download anichip](https://github.com/RafaelChipitelli/anichip/releases/latest/download/anichip-setup.exe)
 
 One file with everything inside. No account, no setup, nothing else to install.
 Free and open source: use it, change it, share it.
