@@ -68,7 +68,8 @@ installed copy it offers to update or repair it.
 
 `iphone/` is the same app on an iPhone, with no computer behind it. `App.swift` shows the pages of `public/` in
 a web view and makes the requests a page cannot make. `library.mjs`, `provider.mjs` and the others run inside
-the page, unchanged; `iphone/www/` has only what is different there, such as the player and the touch.
+the page, unchanged; `iphone/www/` has only what is different there, such as the player and the touch. The episode most
+likely next (of the first play button, or the one after the ending) is got ready before the tap (`prepare` in `phone.js`).
 
 `node iphone/preview.mjs` opens it on the computer, inside the drawing of an iPhone, and loads it again when a file
 changes. What is watched there is kept in `.data/iphone`. `iphone/build.sh` makes the real app and needs a Mac:
