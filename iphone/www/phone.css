@@ -100,6 +100,10 @@ main.full { padding: 16px var(--gutter) 28px; gap: 22px; }
 .cards h3 a { padding: 12px 0; }
 .cards .go { width: 44px; min-height: 44px; }
 #menu button { min-height: 44px; font-size: 16px; }
+#rate { padding: 20px 12px; }
+.stats div:has(.rate) { align-items: center; }
+.stats .rate { position: relative; font-size: 13px; }
+.stats .rate::after { content: ""; position: absolute; inset: -12px -14px -12px -70px; } /* more room for the finger */
 
 .synopsis:not(.whole) { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .numbers strong { font-size: 24px; white-space: nowrap; }

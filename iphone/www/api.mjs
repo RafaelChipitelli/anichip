@@ -2,6 +2,7 @@
 import { allTags, backdrops, browse, extras, favorite, favorites, forget, latest, library, links, mark, recommended, restore, savedShow, searchShows, show, unmark } from "./library.mjs";
 import { malState, signIn, signOut } from "./mal.mjs";
 import { progress } from "./mpv.mjs";
+import { note, notes } from "./notes.mjs";
 import { dubbedShows } from "./provider.mjs";
 import { explain, status, test } from "./status.mjs";
 import { startSync, stopSync, sync, syncFirst, syncState, synced } from "./sync.mjs";
@@ -17,7 +18,7 @@ export { renew } from "./cache.mjs";
 export { syncChanges } from "./sync.mjs";
 export { tellMal } from "./mal.mjs";
 
-const shelf = (shows) => ({ mpv: true, canImport: false, shows, favorites });
+const shelf = (shows) => ({ mpv: true, canImport: false, shows, favorites, notes });
 const here = (s) => ({ ...s, reason: s.reason?.replace("This computer", "This iPhone") ?? null });
 const ROUTES = {
   search: (q) => searchShows(q.q ?? "", "dub" in q),
@@ -61,6 +62,7 @@ const ROUTES = {
     await favorite({ ...q, malId: Number(q.malId) || null, on: q.on === "true" });
     return favorites;
   },
+  note: (q) => note({ ...q, malId: Number(q.malId) || null }),
   play: () => ({}), // the PC gets the next episode ready; the player here is in phone.js
   // App.swift gets the new version of the pages. When it has to change itself, it is installed from the PC.
   update: async (_, method) => {

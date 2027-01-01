@@ -1,4 +1,4 @@
-// Keeps the history and the favorites the same on every device of one person, in a private repository
+// Keeps the history, the favorites and the notes (notes.mjs) the same on every device of one person, in a private repository
 // of theirs on GitHub: the file history.json of <user>/anichip-history. Off until a key is given.
 //
 // Each device remembers how things were when it last synced (the base). What differs from it here was
@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { favorites, saveFavorites } from "./library.mjs";
 import { malClient, useClient } from "./mal.mjs";
 import { persist, progress, write } from "./mpv.mjs";
+import { mergeNotes, notes, saveNotes } from "./notes.mjs";
 import { DATA } from "./paths.mjs";
 
 const FILE = join(DATA, "sync.json"); // { key, repo, base }
@@ -27,6 +28,7 @@ const mine = () => ({
   shows: Object.fromEntries(Object.entries(progress).map(([id, { title, malId = null, last, updatedAt, eps }]) => [id,
     { title, malId, last, updatedAt, eps: Object.fromEntries(Object.entries(eps).map(([ep, { time, duration, done }]) => [ep, { time, duration, done: Boolean(done) }])) }])),
   favorites: favorites.map(({ malId = null, id = null, title }) => ({ malId, id, title })),
+  ...(Object.keys(notes).length && { notes: { ...notes } }),
   ...(malClient() && { malClient: malClient() }), // see mal.mjs
 });
 
@@ -57,7 +59,8 @@ export function merge(base, here, there) {
     ...a.filter((f) => has(b, f) || !has(base.favorites, f)),
   ]);
   const client = settle(base.malClient, here.malClient, there.malClient, (a) => a) ?? here.malClient ?? there.malClient; // versions before 0.14 drop it
-  return { shows, favorites: list, ...(client && { malClient: client }) };
+  const said = mergeNotes(here.notes ?? {}, there.notes ?? {});
+  return { shows, favorites: list, ...(Object.keys(said).length && { notes: said }), ...(client && { malClient: client }) };
 }
 
 // Puts the merged history in the objects the rest of anichip uses.
@@ -71,6 +74,8 @@ function apply(all) {
     progress[id] = { ...progress[id], ...rest, ...(malId && { malId }) };
   }
   persist();
+  Object.assign(notes, structuredClone(all.notes ?? {}));
+  saveNotes();
   if (all.malClient && all.malClient !== malClient()) useClient(all.malClient);
   const old = new Map(favorites.map((f) => [keyOf(f), f]));
   favorites.splice(0, favorites.length, ...all.favorites.map((f) => old.get(keyOf(f)) ?? { ...f }));

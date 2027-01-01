@@ -215,7 +215,7 @@ const pullEnd = () => {
 };
 const pullStart = (x, y, target) => {
   const typing = view.querySelector("input")?.value || document.activeElement?.matches("input");
-  if (refreshing || closePlayer || typing || target.closest("#menu, #settings, #suggest, nav")) return;
+  if (refreshing || closePlayer || typing || target.closest("#menu, #settings, #suggest, #rate, nav")) return;
   pull = { x, y };
   pullMark.classList.add("held");
 };

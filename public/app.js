@@ -89,6 +89,9 @@ const ICONS = {
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.4"/>',
   star: '<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>',
   check: '<path d="M5.5 12.5l4.2 4.2 8.8-9.4"/>',
+  rate: '<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z" fill="currentColor"/>',
+  pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
+  drop: '<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>',
   // "trash", "rotate", "cut", "copy" and "clipboard" of Tabler Icons (MIT)
   trash: '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/>',
   restart: '<path d="M19.95 11a8 8 0 1 0 -.5 4m.5 5v-5h-5"/>',
@@ -627,6 +630,7 @@ function hero(show, line, next, ...actions) {
   const stat = (label, ...value) => el("div", {}, el("small", { textContent: label }), el("strong", {}, ...value));
   const stats = [
     ...(meta?.score ? [stat("Score", score(meta.score))] : []),
+    ...(show.rate ? [el("div", {}, el("small", { textContent: "Your score" }), button("rate", show.rate.score ? `Your score: ${show.rate.score}. Change it` : "Give a score", show.rate.open, icon(show.rate.score ? "rate" : "star"), show.rate.score ? String(show.rate.score) : "Rate"))] : []),
     ...(watched ? [stat("Watched", String(watched), ...(meta?.total ? [el("i", { textContent: ` / ${meta.total}` })] : []))] : []),
     ...(meta?.next ? [stat(`Episode ${meta.next.episode}`, airsText(meta.next).replace("Airs ", "").replace(/^./, (x) => x.toUpperCase()))] : []),
   ];
@@ -786,9 +790,9 @@ function showCard([id, show, next]) {
 }
 
 // The history and the favorites, as the server last sent them.
-let shelf = { mpv: false, shows: {}, favorites: [] };
-function shelve({ mpv, shows, favorites }) {
-  shelf = { mpv, shows, favorites };
+let shelf = { mpv: false, shows: {}, favorites: [], notes: {} };
+function shelve({ mpv, shows, favorites, notes }) {
+  shelf = { mpv, shows, favorites, notes };
   document.querySelectorAll(".poster[href], .cards article").forEach((n) => n.classList.toggle("fav", isFavorite(showOf(n))));
 }
 // The show something on screen is about: { id, malId, title, mine }, where mine is its history.
@@ -802,6 +806,73 @@ function showOf(node) {
 }
 function isFavorite({ id, malId }) {
   return shelf.favorites.some((f) => (malId && f.malId === malId) || (id && f.id === id));
+}
+
+// What the person said of a show (notes.mjs): { state, score }. Watching it after that is enough to go on with it.
+function noteOf({ id, malId }, mine) {
+  const said = shelf.notes[malId] ?? shelf.notes[id] ?? {};
+  return { state: said.stateAt >= (mine?.updatedAt ?? 0) ? said.state : null, score: said.score ?? null };
+}
+const STATES = { paused: "Paused", dropped: "Dropped" };
+const isFinished = ({ eps, meta }) => Boolean(meta?.total) && Object.values(eps).filter((e) => e.done).length >= meta.total;
+async function setState({ id, malId, mine }, state) {
+  const was = noteOf({ id, malId }, mine).state;
+  const say = (to) => change("/api/note", { ...(id && { id }), ...(malId && { malId }), state: to ?? "" });
+  if (!(await say(state))) return;
+  const name = nameOf(mine);
+  notify(state ? `${name} is ${state}. Your place in it is kept.` : `${name} is back in Continue watching.`, false, () => say(was));
+}
+
+// The score from 1 to 10, as ten stars.
+const SCORES = ["Appalling", "Horrible", "Very bad", "Bad", "Average", "Fine", "Good", "Very good", "Great", "Masterpiece"]; // the words of MyAnimeList
+const rateBox = el("dialog", { id: "rate" });
+document.body.append(rateBox);
+rateBox.addEventListener("click", (e) => { if (e.target === rateBox) rateBox.close(); }); // outside of it
+function rate(show) {
+  const { id, malId, mine, title } = show;
+  const { score: now } = noteOf(show, mine);
+  const give = async (n) => {
+    rateBox.close();
+    const name = nameOf(mine ?? { title });
+    if (await change("/api/note", { ...(id && { id }), ...(malId && { malId }), score: n })) notify(n ? `${name}: ${n} out of 10.` : `${name} has no score now.`);
+  };
+  const word = el("p");
+  const stars = SCORES.map((text, i) => button("", `${i + 1} out of 10, ${text}`, () => give(i + 1), icon("star")));
+  const draw = (n) => {
+    stars.forEach((b, i) => b.classList.toggle("on", i < n));
+    word.replaceChildren(...(n ? [el("b", { textContent: n }), ` ${SCORES[n - 1]}`] : ["Choose from 1 to 10"]));
+  };
+  stars.forEach((b, i) => {
+    b.addEventListener("pointerenter", () => draw(i + 1));
+    b.addEventListener("focus", () => draw(i + 1));
+  });
+  const row = el("div", { className: "ten" }, ...stars);
+  row.addEventListener("pointerleave", () => draw(now));
+  row.addEventListener("keydown", (e) => {
+    const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    if (!way) return;
+    e.preventDefault();
+    stars[Math.min(9, Math.max(0, stars.indexOf(document.activeElement) + way))].focus();
+  });
+  rateBox.replaceChildren(el("h2", { textContent: nameOf(mine ?? { title }) }), row, word,
+    el("div", { className: "row" }, ...(now ? [button("", "Remove score", () => give(0), "Remove score")] : []), button("", "Cancel", () => rateBox.close(), "Cancel")));
+  rateBox.showModal();
+  if (now) stars[now - 1].focus({ preventScroll: true });
+  draw(now);
+}
+// What the menus of a show and of its episodes have in common.
+function noteItems(show) {
+  const { mine } = show;
+  const { state, score: given } = noteOf(show, mine);
+  if (!mine && !given) return [];
+  const can = mine && (state || !isFinished(mine));
+  return [
+    ["rate", given ? `Your score: ${given}` : "Give a score", () => rate(show)],
+    ...(can ? [null] : []),
+    ...(can && state ? [["play", "Resume", () => setState(show, null)]] : []),
+    ...(can && state !== "paused" ? [["pause", "Pause", () => setState(show, "paused")]] : []),
+    ...(can && state !== "dropped" ? [["drop", "Drop", () => setState(show, "dropped")]] : []),
+  ];
 }
 
 const ABOUT_HISTORY = /^(#\/?$|$|#\/(anime|show)\/|#\/stats$)/; // the pages to draw again when it changes
@@ -865,7 +936,8 @@ function showMenu(items) {
     ...(here ? [] : mine ? [["list", "All episodes", go(href)]] : [["play", "Open", go(items.hash ?? href)]]),
     ...(next ? [["check", `Mark episode ${next.ep} as watched`, () => markEpisode(id, mine.title, next.ep, true)]] : []),
     ["star", star ? "Remove from favorites" : "Add to favorites", () => setFavorite(show, !star)],
-    ...(mine ? [null, ["trash", "Remove from history", () => forgetShow(id, mine)]] : []),
+    ...noteItems(show),
+    ...(mine ? [...(isFinished(mine) ? [null] : []), ["trash", "Remove from history", () => forgetShow(id, mine)]] : []),
   ];
 }
 function textMenu(input) {
@@ -926,13 +998,13 @@ for (const gone of ["scroll", "resize", "blur", "hashchange"]) window.addEventLi
 
 // What the page on screen was drawn from, to tell when it is out of date.
 let drawnState = null;
-const watchedState = (shows) => JSON.stringify(Object.entries(shows).map(([id, s]) => [id, s.last, s.eps, s.meta && [s.meta.out, s.meta.next]]));
+const watchedState = ({ shows, notes }) => JSON.stringify([notes, Object.entries(shows).map(([id, s]) => [id, s.last, s.eps, s.meta && [s.meta.out, s.meta.next]])]);
 // Asks for the newest history, and draws the page again when it is not what it was drawn from.
 async function catchUp() {
   const here = location.hash;
   const now = await api("/api/library").catch(() => null);
   if (!now || location.hash !== here) return;
-  const state = watchedState(now.shows);
+  const state = watchedState(now);
   if (state !== drawnState) {
     drawnState = state;
     route();
@@ -948,7 +1020,7 @@ async function renderHome() {
   if (location.hash !== here) return;
   const { mpv, canImport, shows } = library;
   shelve(library);
-  drawnState = watchedState(shows);
+  drawnState = watchedState(library);
   view.className = "full";
   // The one on screen stays while the page is drawn again, or the page would get shorter and jump.
   const recent = document.getElementById("recent") ?? el("section", { id: "recent", className: "panel", hidden: true });
@@ -956,7 +1028,7 @@ async function renderHome() {
     // Everything not finished, the last watched on top. Below it come the shows with an episode
     // to play, then the ones up to date, the soonest to air first.
     const airsAt = ([, show, next]) => (next ? 0 : show.meta.next.airingAt);
-    const watching = Object.entries(shows)
+    const watching = Object.entries(shows).filter(([id, show]) => !noteOf({ id, malId: show.malId }, show).state)
       .map(([id, show]) => [id, show, upNext(show)])
       .filter(([, show, next]) => next || show.meta?.next)
       .sort((a, b) => b[1].updatedAt - a[1].updatedAt);
@@ -1032,7 +1104,7 @@ async function renderStats() {
   const library = await api("/api/library");
   if (location.hash !== here) return;
   shelve(library);
-  drawnState = watchedState(library.shows);
+  drawnState = watchedState(library);
   const list = Object.entries(library.shows).map(([id, show]) => {
     const eps = Object.values(show.eps);
     const watched = eps.filter((e) => e.done).length;
@@ -1044,13 +1116,14 @@ async function renderStats() {
   const number = (label, value) => el("div", {}, el("strong", { textContent: value }), el("small", { textContent: label }));
   const row = ({ id, show, watched, seconds, finished }) => {
     const { meta, malId } = show;
+    const { state, score: given } = noteOf({ id, malId }, show);
     const href = `#/anime/${id}`;
     const total = meta?.total;
     return tinted(el("article", { show: { id }, className: isFavorite({ id, malId }) ? "fav" : "" },
       ...(meta?.banner ? [el("img", { className: "art", src: meta.banner, alt: "", loading: "lazy" })] : []),
       el("a", { className: "pic", href, ariaLabel: nameOf(show) }, cover(show)),
       el("div", {}, el("h3", {}, el("a", { href, textContent: nameOf(show) })),
-        el("small", {}, finished ? el("b", { textContent: "Finished" }) : `${watched}${total ? ` of ${total}` : ""} episode${(total ?? watched) === 1 ? "" : "s"}`, ` · ${hours(seconds)}`),
+        el("small", {}, state ? el("b", { className: state, textContent: STATES[state] }) : finished ? el("b", { textContent: "Finished" }) : `${watched}${total ? ` of ${total}` : ""} episode${(total ?? watched) === 1 ? "" : "s"}`, ` · ${hours(seconds)}`, ...(given ? [` · Your score: ${given}`] : [])),
         ...(malId ? [siteLinks(malId, show.title)] : []))), meta);
   };
   view.className = "full";
@@ -1215,12 +1288,12 @@ async function renderMal() {
     }, "Sign out on this device");
     view.className = "";
     view.replaceChildren(el("div", { className: "head" }, el("h1", { textContent: "MyAnimeList" })), el("section", { className: "panel sync" }, ...(on ? [
-      el("p", {}, "The episodes you finish are added to the list of ", link({ href: `https://myanimelist.net/animelist/${user}` }, user), "."),
+      el("p", {}, "The episodes you finish, your scores, and the shows you pause or drop go to the list of ", link({ href: `https://myanimelist.net/animelist/${user}` }, user), "."),
       el("p", { className: `status${error ? " error" : ""}`, textContent: error ?? (last ? `Last added: ${last.title}, episode ${last.ep}, ${when(last.at)}.` : "Nothing added yet.") }),
       el("div", { className: "row" }, off),
     ] : [
-      el("p", { textContent: "Sign in once, and each episode you finish here is added to your list within a minute. A show is marked as completed when you finish its last one." }),
-      el("p", { className: "status", textContent: "It starts with the next episode you watch. Your list only moves forward: nothing is ever removed from it." }),
+      el("p", { textContent: "Sign in once, and each episode you finish here is added to your list within a minute. So are your scores, and the shows you pause or drop. A show is marked as completed when you finish its last episode." }),
+      el("p", { className: "status", textContent: "It starts with the next episode you watch. The scores you already gave there show up here. Nothing is ever removed from your list." }),
       el("div", { className: "row" }, link({ href: url, className: "button primary" }, "Sign in with MyAnimeList")),
     ])));
   }
@@ -1309,7 +1382,7 @@ async function drawShow(dubFirst) {
   if (opened !== mine) return;
   const { mpv, shows } = progress;
   shelve(progress);
-  drawnState = watchedState(shows);
+  drawnState = watchedState(progress);
   const { id, malId, meta, dub } = mine.show;
   const loading = !mine.show.episodes;
   const list = mine.show.episodes ?? [];
@@ -1321,10 +1394,12 @@ async function drawShow(dubFirst) {
     // Coming from a list of dubbed shows, that is what the person wants to hear.
     if (dubFirst && dub && !audio[id]) setAudio(id, true);
   }
+  const said = noteOf({ id, malId }, shows[id]);
   const show = { last: null, eps: {}, ...shows[id], title, meta };
+  if (mpv && (shows[id] || said.score)) show.rate = { score: said.score, open: () => rate(showOf(view.querySelector(".hero"))) };
   const next = mpv && (list.length || (loading && shows[id])) ? upNext(show) : null;
   const facts = [meta?.studio, meta?.total && countEpisodes(meta.total)].filter(Boolean).join(" · ");
-  const state = meta?.out === 0 ? premiere(meta.start) : loading ? null : !list.length ? "Not matched automatically." : mpv && !next ? "You are up to date." : null;
+  const state = said.state ? STATES[said.state] : meta?.out === 0 ? premiere(meta.start) : loading ? null : !list.length ? "Not matched automatically." : mpv && !next ? "You are up to date." : null;
 
   const dubOn = Boolean(dub) && wantsDub(id);
   const voice = (on, text) => {
@@ -1406,6 +1481,7 @@ function episodeTile(id, title, { ep, epId }, { eps }, next, undubbed) {
     ["play", stopped ? `Continue from ${clock(rec.time)}` : "Play", () => play(false)],
     ...(stopped ? [["restart", "Play from the start", () => play(true)]] : []),
     ["check", rec?.done ? "Mark as not watched" : "Mark as watched", mark],
+    ...noteItems(showOf({ show: { id } })),
   ];
   return el("div", { className: `tile${rec?.done ? " seen" : ""}${isNext ? " next" : ""}`, menu },
     button("play", `Play episode ${ep}`, () => play(false), ...tileParts(ep, note)), check);

@@ -13,6 +13,7 @@ import { extname, join } from "node:path";
 import { allTags, backdrops, browse, canImport, extras, favorite, favorites, forget, importOptions, importShows, latest, library, links, mark, recommended, restore, savedShow, searchShows, show, warm, unmark } from "./library.mjs";
 import { malState, signIn, signOut, tellMal } from "./mal.mjs";
 import { getReady, isPlaying, play, progress } from "./mpv.mjs";
+import { note, notes } from "./notes.mjs";
 import { DATA, ROOT } from "./paths.mjs";
 import { explain, status, test } from "./status.mjs";
 import { startSync, stopSync, sync, syncChanges, syncFirst, syncState, synced } from "./sync.mjs";
@@ -191,7 +192,7 @@ async function handle(req, res) {
 
   // With `synced`, once what the other devices did is here, if that is on its way.
   if (path === "/api/progress" && url.searchParams.has("synced")) await synced;
-  if (path === "/api/progress") return json(res, { mpv: isThisComputer(req), shows: progress, favorites });
+  if (path === "/api/progress") return json(res, { mpv: isThisComputer(req), shows: progress, favorites, notes: isThisComputer(req) ? notes : {} });
   // All the services as they are known, or, with POST, one of them tested now.
   if (path === "/api/status") {
     const key = url.searchParams.get("key");
@@ -234,6 +235,12 @@ async function handle(req, res) {
     await favorite({ id, malId: Number(malId) || null, title, on: on === "true" });
     return json(res, favorites);
   }
+  if (path === "/api/note" && req.method === "POST" && isThisComputer(req)) {
+    const { id, malId, state, score } = Object.fromEntries(url.searchParams);
+    if (state && id && isPlaying(id)) throw new Error("This show is playing. Close the video first.");
+    note({ id, malId: Number(malId) || null, state, score });
+    return json(res, {});
+  }
   // The key comes in the body, so that it is in no address. POST without one syncs now; DELETE turns it off.
   if (path === "/api/sync" && isThisComputer(req)) {
     if (req.method === "POST") {
@@ -255,7 +262,7 @@ async function handle(req, res) {
       await syncFirst();
       await library();
     }
-    return json(res, { mpv, canImport: canImport(), shows: mpv ? progress : {}, favorites });
+    return json(res, { mpv, canImport: canImport(), shows: mpv ? progress : {}, favorites, notes: mpv ? notes : {} });
   }
   if (path === "/api/import" && isThisComputer(req)) {
     if (req.method !== "POST") return json(res, await importOptions());

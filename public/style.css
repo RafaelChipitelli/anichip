@@ -424,6 +424,19 @@ summary { padding: 12px 0; cursor: pointer; }
 #menu .trash, #menu .trash .icon { color: var(--bad); }
 #menu hr { margin: 6px 4px; border: 0; border-top: 1px solid var(--line); }
 
+/* The score, as ten stars */
+#rate { width: min(440px, 100vw - 32px); padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--text); text-align: center; box-shadow: 0 18px 50px #000000a6; }
+#rate::backdrop { background: #000000a6; }
+#rate h2 { display: block; margin: 0 0 14px; font-size: 17px; text-wrap: balance; }
+#rate .ten { display: flex; }
+#rate .ten button { flex: 1; min-width: 0; height: 44px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--fill-3); font-size: 26px; }
+#rate .ten .on { color: #ffd60a; }
+#rate .ten .on path { fill: currentColor; }
+#rate p { margin: 10px 0 18px; color: var(--text-2); }
+#rate .row { justify-content: center; }
+.stats .rate { min-height: 0; height: auto; gap: 5px; padding: 0; border: 0; background: none; font-size: 17px; font-weight: 600; }
+.stats .rate .icon { color: #ffd60a; font-size: 16px; }
+
 #toast:has(button) { padding: 6px 6px 6px 18px; }
 #toast .act { min-height: 30px; margin-left: 14px; padding: 0 14px; border-radius: 8px; background: var(--fill-3); font-size: 14px; }
 #toast { position: fixed; left: 50%; bottom: 26px; z-index: 70; transform: translateX(-50%); margin: 0; width: max-content; max-width: 90vw; padding: 11px 18px; border-radius: 12px; background: var(--fill-2); box-shadow: 0 0 0 1px #ffffff17, 0 12px 32px #0000008c; font-weight: 500; }

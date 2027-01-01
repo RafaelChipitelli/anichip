@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { keep, peek } from "./cache.mjs";
 import { airTimes } from "./library.mjs";
 import { progress, write } from "./mpv.mjs";
+import { stateOf } from "./notes.mjs";
 import { UA, listUrl } from "./provider.mjs";
 import { episodes, source } from "./videos.mjs";
 
@@ -35,8 +36,8 @@ export async function planAlerts(on, nameOf) {
   const now = Date.now() / 1000;
   const before = existsSync(FILE) ? JSON.parse(readFileSync(FILE)) : [];
   const plan = [];
-  for (const [id, { title, last, eps, malId: mal, meta }] of on ? Object.entries(progress) : []) {
-    if (!eps[last]?.done) continue;
+  for (const [id, { title, last, eps, malId: mal, meta, updatedAt }] of on ? Object.entries(progress) : []) {
+    if (!eps[last]?.done || stateOf(mal ?? id, updatedAt)) continue;
     const ep = String(Math.floor(Number(last)) + 1);
     const known = before.find((a) => a.id === id && a.ep === ep);
     const aired = meta?.next?.episode === Number(ep) ? meta.next.airingAt : known?.aired;

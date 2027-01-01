@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { REFRESH, keep, peek, put } from "./cache.mjs";
 import { isPlaying, persist, progress, write } from "./mpv.mjs";
+import { stateOf } from "./notes.mjs";
 import { DATA } from "./paths.mjs";
 import { ask, failure, isDown } from "./status.mjs";
 import { dubbed, episodes, find, knownMal, malId, onSite, savedEpisodes, search } from "./videos.mjs";
@@ -343,7 +344,8 @@ const similar = (mal) => keep(`similar ${mal}`, async () => {
 // [{ malId, meta, because }], with the show { title, meta } that each came from. They change every day.
 export async function recommended() {
   const mine = Object.values(progress).filter((s) => s.malId).sort((a, b) => b.updatedAt - a.updatedAt);
-  const sources = await Promise.all(mine.slice(0, 5).map(async ({ malId: mal, title, meta }) => {
+  const liked = mine.filter((s) => stateOf(s.malId, s.updatedAt) !== "dropped");
+  const sources = await Promise.all(liked.slice(0, 5).map(async ({ malId: mal, title, meta }) => {
     const shows = await similar(mal).catch((err) => { console.error(`similar to ${mal}: ${err.message}`); return []; });
     return { title, romaji: meta?.romaji, shows };
   }));

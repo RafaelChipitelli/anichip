@@ -1,14 +1,16 @@
-// Tells MyAnimeList of each episode watched, when the person is signed in there. It only ever moves a list
-// forward: an episode unmarked here, or a show taken out of the history, changes nothing on MyAnimeList.
+// Tells MyAnimeList of each episode watched, when the person is signed in there, and of the shows paused, dropped
+// and scored (notes.mjs). The episodes only ever move forward: one unmarked here, or a show taken out of the history,
+// changes nothing on MyAnimeList. The scores given there are brought here once a day.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { progress, write } from "./mpv.mjs";
+import { notes, saveNotes, stateOf } from "./notes.mjs";
 import { DATA } from "./paths.mjs";
 
 // `client` is the Client ID of an app registered at https://myanimelist.net/apiconfig, which may not be made
 // public. So it is not in the code: it is put in the file by hand, and sync.mjs takes it to the other devices.
 // Without one, the page does not show any of this.
-const FILE = join(DATA, "mal.json"); // { client } and { token, refresh, expires, user, since, told, last }, or { back, secret } while signed out
+const FILE = join(DATA, "mal.json"); // { client } and { token, refresh, expires, user, since, told, last, notes, pulled }, or { back, secret } while signed out
 const API = "https://api.myanimelist.net/v2";
 const LOGIN = "https://myanimelist.net/v1/oauth2";
 const DAY = 24 * 60 * 60 * 1000;
@@ -36,10 +38,10 @@ export function malState(back) {
     link = { ...link, back, secret: Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("") };
     write(FILE, link);
   }
-  const query = new URLSearchParams({ response_type: "code", client_id: link.client, redirect_uri: back, code_challenge: link.secret, state: stateOf(link.secret) });
+  const query = new URLSearchParams({ response_type: "code", client_id: link.client, redirect_uri: back, code_challenge: link.secret, state: proof(link.secret) });
   return { on: false, url: `${LOGIN}/authorize?${query}` };
 }
-const stateOf = (secret) => secret.slice(0, 16);
+const proof = (secret) => secret.slice(0, 16);
 
 const form = (fields) => ({ body: new URLSearchParams(fields).toString(), headers: { "Content-Type": "application/x-www-form-urlencoded" } });
 async function getToken(fields) {
@@ -59,12 +61,12 @@ async function ask(token, path, options = {}) {
 export async function signIn(address) {
   const answer = new URL(address).searchParams;
   const { back, secret } = link;
-  if (link.token || !secret || answer.get("state") !== stateOf(secret)) throw new Error("This sign-in was not started here. Try again.");
+  if (link.token || !secret || answer.get("state") !== proof(secret)) throw new Error("This sign-in was not started here. Try again.");
   if (!answer.get("code")) throw new Error("MyAnimeList was not allowed to connect.");
   const tokens = await getToken({ grant_type: "authorization_code", code: answer.get("code"), code_verifier: secret, redirect_uri: back });
   const { name } = await ask(tokens.token, "/users/@me");
   // What was watched until now is not sent, only what comes next. After a sign-in that ended by itself, it goes on from there.
-  const from = link.told && link.user === name ? { since: link.since, told: link.told }
+  const from = link.told && link.user === name ? { since: link.since, told: link.told, notes: link.notes }
     : { since: Date.now(), told: Object.fromEntries(shows().map(({ malId, top }) => [malId, top])) };
   link = { client: link.client, ...tokens, user: name, ...from };
   error = null;
@@ -72,8 +74,8 @@ export async function signIn(address) {
   write(FILE, link);
 }
 export function signOut() {
-  const { client, ended, user, since, told } = link;
-  link = { client, ...(ended && { user, since, told }) };
+  const { client, ended, user, since, told, notes: said } = link;
+  link = { client, ...(ended && { user, since, told, notes: said }) };
   error = null;
   write(FILE, link);
 }
@@ -102,6 +104,77 @@ export function change({ top, count, here, at }, { num_episodes: total = 0, my_l
   };
 }
 
+// The same for what is said of a show: `want` has the state (of one paused, dropped, or gone on with) and the score
+// that MyAnimeList was not told of, and `show` is what was watched of it here.
+const STATES = { paused: "on_hold", dropped: "dropped" };
+export function changeNote(want, show, { num_episodes: total = 0, my_list_status: mine }) {
+  const sent = {};
+  if ("score" in want && (want.score ?? 0) !== (mine?.score ?? 0)) sent.score = want.score ?? 0;
+  if ("state" in want && mine?.status !== "completed" && !mine?.is_rewatching) {
+    const status = STATES[want.state] ?? (Object.values(STATES).includes(mine?.status) ? "watching" : mine?.status);
+    if (status !== mine?.status) sent.status = status;
+  }
+  if (!Object.keys(sent).length) return null;
+  if (!mine) { // it comes into the list with what was watched of it
+    const watched = !show ? 0 : total && show.top > total ? Math.min(show.count, total) : show.top;
+    sent.num_watched_episodes = watched;
+    sent.status ??= total && watched >= total ? "completed" : "watching";
+  }
+  return sent;
+}
+// What was said since the sign-in and is not there yet: [{ malId, want }].
+function unsaid() {
+  const at = {};
+  for (const { malId, updatedAt } of Object.values(progress)) if (malId) at[malId] = Math.max(at[malId] ?? 0, updatedAt);
+  return Object.entries(notes).flatMap(([key, { stateAt, score, scoreAt }]) => {
+    const told = link.notes?.[key] ?? {};
+    const state = stateOf(key, at[key]);
+    const want = {
+      ...(stateAt > link.since && state !== (told.state ?? null) && { state }),
+      ...(scoreAt > link.since && score !== (told.score ?? null) && { score }),
+    };
+    return Number(key) && Object.keys(want).length ? [{ malId: Number(key), want }] : [];
+  });
+}
+const tell = (malId, want) => { ((link.notes ??= {})[malId] ??= {}); Object.assign(link.notes[malId], want); };
+// The scores as they are on MyAnimeList, except where one given here is still on its way there.
+async function pull() {
+  const mine = link;
+  const list = [];
+  for (let offset = 0, more = true; more; offset += 1000) {
+    const { data, paging } = await ask(link.token, `/users/@me/animelist?fields=list_status&nsfw=true&limit=1000&offset=${offset}`);
+    list.push(...data);
+    more = Boolean(paging?.next);
+  }
+  if (link !== mine) return;
+  const going = new Set(unsaid().filter(({ want }) => "score" in want).map(({ malId }) => malId));
+  for (const { node: { id }, list_status: { score, updated_at: at } } of list) {
+    if (going.has(id) || (!score && !notes[id]?.score)) continue;
+    if ((notes[id]?.score ?? 0) !== score) notes[id] = { ...notes[id], score: score || null, scoreAt: Date.parse(at) || Date.now() };
+    tell(id, { score: score || null });
+  }
+  link.pulled = Date.now();
+  saveNotes();
+  write(FILE, link);
+}
+
+const pause = () => new Promise((resolve) => setTimeout(resolve, 500)); // MyAnimeList blocks who asks too fast
+// The entry as it is now, which may have been changed on the site or by another device, and then what `decide` says
+// to change in it. Gives what was sent, or null.
+async function patch(malId, decide) {
+  const mine = link;
+  const path = `/anime/${malId}`;
+  try {
+    const sent = decide(await ask(link.token, `${path}?fields=${encodeURIComponent("num_episodes,my_list_status{start_date,finish_date}")}`));
+    if (sent && link === mine) await ask(link.token, `${path}/my_list_status`, { method: "PATCH", ...form(sent) });
+    return sent;
+  } catch (err) {
+    if (![400, 404].includes(err.status)) throw err; // this show is not accepted there: the others go on
+    console.error(`mal: ${malId}: ${err.message}`);
+    return null;
+  }
+}
+
 let seen = {}; // what was new the last time: it is sent if it is still there, which leaves time to undo a mark
 async function send() {
   const mine = link;
@@ -111,27 +184,27 @@ async function send() {
     Object.assign(link, tokens);
     write(FILE, link);
   }
+  if (Date.now() - (link.pulled ?? 0) > DAY) await pull();
+  if (link !== mine) return;
   // An old show may also arrive later, from another device.
   const fresh = shows().filter(({ malId, top, at }) => at > link.since && top > (link.told[malId] ?? 0));
+  const said = unsaid();
   const before = seen;
-  seen = Object.fromEntries(fresh.map(({ malId, top }) => [malId, top]));
+  seen = Object.fromEntries([...fresh.map(({ malId, top }) => [malId, top]), ...said.map(({ malId, want }) => [`note ${malId}`, JSON.stringify(want)])]);
   for (const show of fresh.filter(({ malId, top }) => before[malId] === top)) {
-    const path = `/anime/${show.malId}`;
-    let sent = null;
-    try {
-      // The entry as it is now, which may have been changed on the site or by another device.
-      sent = change(show, await ask(link.token, `${path}?fields=${encodeURIComponent("num_episodes,my_list_status{start_date,finish_date}")}`));
-      if (sent && link === mine) await ask(link.token, `${path}/my_list_status`, { method: "PATCH", ...form(sent) });
-    } catch (err) {
-      if (![400, 404].includes(err.status)) throw err; // this show is not accepted there: the others go on
-      sent = null;
-      console.error(`mal: ${show.malId}: ${err.message}`);
-    }
+    const sent = await patch(show.malId, (entry) => change(show, entry));
     if (link !== mine) return;
     link.told[show.malId] = show.top;
     if (sent) link.last = { title: show.title, ep: sent.num_watched_episodes, at: Date.now() };
     write(FILE, link);
-    await new Promise((resolve) => setTimeout(resolve, 500)); // MyAnimeList blocks who asks too fast
+    await pause();
+  }
+  for (const { malId, want } of said.filter((n) => before[`note ${n.malId}`] === JSON.stringify(n.want))) {
+    await patch(malId, (entry) => changeNote(want, shows().findLast((s) => s.malId === malId), entry));
+    if (link !== mine) return;
+    tell(malId, want);
+    write(FILE, link);
+    await pause();
   }
   error = null;
 }

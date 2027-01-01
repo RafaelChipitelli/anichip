@@ -32,7 +32,7 @@ document.addEventListener("touchstart", (e) => {
   letGo();
   held = false;
   const { target, touches: [{ clientX, clientY }, second] } = e;
-  if (second || target.closest("input, select, #menu, #player")) return;
+  if (second || target.closest("input, select, #menu, #rate, #player")) return;
   holding = setTimeout(() => {
     held = true;
     target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX, clientY }));
