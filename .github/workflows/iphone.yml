@@ -28,7 +28,11 @@ jobs:
           mkdir shots
           # A public video: the site of the episodes refuses GitHub's computers.
           xcrun simctl launch "$id" $app -test https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
-          for i in 1 2 3 4 5; do sleep 11; xcrun simctl io "$id" screenshot "shots/$i.png"; done
+          # Each picture waits for its page in the log, for half a minute at the most.
+          shot() { for _ in $(seq 30); do grep -qE "$2" "$log" && break; sleep 1; done; sleep 1; xcrun simctl io "$id" screenshot "shots/$1.png"; }
+          shot home '^ [0-9]{3,} letters'
+          shot show '^#/show/.* [0-9]{3,} letters'
+          shot player 'video [2-9].*subtitle "This'
           cat "$log"; cp "$log" shots/
       - uses: actions/upload-artifact@v4
         if: always()

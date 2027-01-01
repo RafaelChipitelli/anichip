@@ -4,7 +4,7 @@
 const tabsBar = document.querySelector("nav");
 const backButton = document.getElementById("back");
 backButton.addEventListener("click", () => history.back());
-const isTab = () => /^(#\/?|#\/(latest|popular|season|dubbed)(\/.*)?)?$/.test(location.hash);
+const isTab = () => /^(#\/?|#\/(latest|popular|season)(\/.*)?)?$/.test(location.hash);
 const drawBack = () => { backButton.hidden = isTab(); };
 window.addEventListener("hashchange", drawBack);
 drawBack();
@@ -13,8 +13,13 @@ tabsBar.addEventListener("click", (e) => {
   if (e.target.closest("a")?.hash === (location.hash || "#/")) scrollTo({ top: 0, behavior: "smooth" });
 });
 
-// The keyboard goes away with the search.
+// The keyboard and the suggestions go away with the search and with any other page.
 searchForm.addEventListener("submit", () => searchForm.q.blur());
+window.addEventListener("hashchange", () => { searchForm.q.blur(); closeSuggestions(); });
+// The suggestions end where the keyboard starts.
+const see = () => document.documentElement.style.setProperty("--seen", `${visualViewport.height}px`);
+visualViewport.addEventListener("resize", see);
+see();
 // What a show is about opens whole with a tap, so that the episodes are near.
 view.addEventListener("click", (e) => e.target.closest(".synopsis")?.classList.toggle("whole"));
 
@@ -104,7 +109,7 @@ function loaderFor(referer, UA) {
 let closePlayer = null;
 async function openPlayer(id, title, first, restart) {
   closePlayer?.();
-  const engine = await import("/api.mjs");
+  const { UA, explain, fetchText, missingTimes, pick: choose, save, source, startOf } = await engine;
   const dubWanted = wantsDub(id);
   let wanted = subsBox.value; // the language to open episodes with; another one picked here stays until it closes
   let keepSubs = false; // turned on by the person over a dub
@@ -274,7 +279,7 @@ async function openPlayer(id, title, first, restart) {
     showLang();
     if (!chosen) return;
     // The video plays without them when they do not come.
-    const vtt = await engine.fetchText(chosen.src, file.referer).catch((err) => { tell("log", `subtitles: ${err.message}`); return null; });
+    const vtt = await fetchText(chosen.src, file.referer).catch((err) => { tell("log", `subtitles: ${err.message}`); return null; });
     if (mine !== turn || lang !== chosen.lang) return;
     if (vtt) cues = readCues(vtt);
     else {
@@ -312,7 +317,7 @@ async function openPlayer(id, title, first, restart) {
   }
 
   const store = () => {
-    if (video.duration > 0 && stream && video.currentTime > 0) engine.save(id, title, episode.ep, video.currentTime, video.duration);
+    if (video.duration > 0 && stream && video.currentTime > 0) save(id, title, episode.ep, video.currentTime, video.duration);
   };
   const saving = setInterval(() => { if (!video.paused) store(); }, 5000);
   const hidden = () => { if (document.hidden) store(); };
@@ -331,18 +336,18 @@ async function openPlayer(id, title, first, restart) {
     say("Loading...");
     wake();
     try {
-      const found = entry.test ?? (await engine.source(entry.epId, dubWanted));
+      const found = entry.test ?? (await source(entry.epId, dubWanted));
       if (mine !== turn) return;
       file = found;
       const silent = file.dub && wanted === "English" && !keepSubs; // English subtitles are off over English voices
-      const subtitle = engine.pick(file.subtitles, wanted);
+      const subtitle = choose(file.subtitles, wanted);
       useSubtitles(silent ? null : subtitle, mine);
       const missing = dubWanted && !file.dub ? noDub(entry.ep) : wanted === subsBox.value && missingSubtitles(subtitle?.lang);
       if (missing) hint(missing);
-      lines.style.setProperty("--line", `${100 - (engine.subtitleLines[title] ?? 95)}%`);
-      watch(from ?? engine.startOf(id, entry.ep));
+      lines.style.setProperty("--line", `${100 - (subtitleLines[title] ?? 95)}%`);
+      watch(from ?? startOf(id, entry.ep));
       times = file.times;
-      engine.missingTimes(id, entry.ep, times).then((all) => { if (mine === turn) times = all; }, () => {});
+      missingTimes(id, entry.ep, times).then((all) => { if (mine === turn) times = all; }, () => {});
       getEpisodes(id).then((all) => {
         const at = all.findIndex((e) => e.ep === entry.ep);
         if (mine === turn && at >= 0) next = all[at + 1] ?? null;
@@ -350,14 +355,14 @@ async function openPlayer(id, title, first, restart) {
     } catch (err) {
       if (mine !== turn) return;
       tell("log", `open: ${err.stack ?? err}`);
-      const { text } = await engine.explain(err);
+      const { text } = await explain(err);
       if (mine === turn) fail(text);
     }
   }
   function watch(start) {
     if (!Hls.isSupported()) throw new Error("anichip needs iOS 17.4 or newer.");
     stream = new Hls({
-      loader: loaderFor(file.referer, engine.UA),
+      loader: loaderFor(file.referer, UA),
       startPosition: start || -1,
       // Start in the best quality, as for a fast connection, rather than measure it with the worst one.
       abrEwmaDefaultEstimate: 20e6,
@@ -423,5 +428,5 @@ if (testVideo) {
   }, 3000);
   setTimeout(() => { location.hash = "#/show/52991"; }, 20000);
   setTimeout(() => openPlayer("test-1", "Test video", { ep: "1", test: { master: testVideo, referer: null, dub: false, times: { op: [2, 60] },
-    subtitles: [{ lang: "English", src: "https://raw.githubusercontent.com/mozilla/vtt.js/master/tests/cue-settings/position/position.vtt" }] } }), 40000);
+    subtitles: [{ lang: "English", src: "https://raw.githubusercontent.com/RafaelChipitelli/anichip/iphone-test/iphone/test.vtt" }] } }), 40000);
 }

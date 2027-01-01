@@ -8,7 +8,6 @@ export { missingTimes, save, startOf } from "./mpv.mjs";
 export { UA, fetchText, source } from "./provider.mjs";
 export { pick } from "./subtitles.mjs";
 export { explain };
-export const subtitleLines = await (await fetch("/subtitle-lines.json")).json();
 
 const shelf = (shows) => ({ mpv: true, canImport: false, shows, favorites });
 const here = (s) => ({ ...s, reason: s.reason?.replace("This computer", "This iPhone") ?? null });
@@ -42,7 +41,7 @@ export default async function answer({ pathname, searchParams }, method) {
     const found = await ROUTES[pathname.slice(5)](Object.fromEntries(searchParams), method, searchParams.getAll("tag"));
     return Response.json(found ?? {});
   } catch (err) {
-    tell("log", `${pathname}: ${err.stack ?? err}`);
+    tell("log", `${pathname}: ${err} ${err.stack ?? ""}`);
     const { text, service } = await explain(err);
     return new Response(text, { status: 502, headers: service ? { "X-Service": service } : {} });
   }

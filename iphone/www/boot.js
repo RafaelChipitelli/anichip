@@ -7,9 +7,19 @@ const via = (url, { headers, method, body } = {}) =>
 const tell = (name, body) => window.webkit?.messageHandlers[name]?.postMessage(body);
 
 const ownFetch = window.fetch.bind(window);
+// The files the modules start from are read before them: Safari does not wait well for a module that
+// waits for something itself when several ask for it.
+const files = {}; // name -> text
+let subtitleLines = {};
+const engine = (async () => {
+  const [saved, lines] = await Promise.all(["/data", "/subtitle-lines.json"].map(async (name) => (await ownFetch(name)).json()));
+  Object.assign(files, saved);
+  subtitleLines = lines;
+  return import("/api.mjs");
+})();
 window.fetch = async (url, options = {}) => {
   const address = String(url);
-  if (address.startsWith("/api/")) return (await import("/api.mjs")).default(new URL(address, location.href), options.method ?? "GET");
+  if (address.startsWith("/api/")) return (await engine).default(new URL(address, location.href), options.method ?? "GET");
   if (!/^https?:/.test(address) || address.startsWith(`${location.origin}/`)) return ownFetch(url, options);
   // The check of the connection is the one Windows uses, which has no https. Apple has its own.
   const safe = address.startsWith("http:") ? "https://www.apple.com/library/test/success.html" : address;

@@ -9,7 +9,7 @@ import { extname, join } from "node:path";
 const PORT = Number(process.env.PORT ?? 8798);
 const HERE = import.meta.dirname;
 const ROOT = join(HERE, "..");
-const DATA = join(ROOT, ".data", "iphone");
+const DATA = process.env.DATA ?? join(ROOT, ".data", "iphone");
 mkdirSync(DATA, { recursive: true });
 const TYPES = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
 const SHARED = ["library.mjs", "cache.mjs", "provider.mjs", "status.mjs", "subtitles.mjs", "subtitle-lines.json"]; // as in build.sh
@@ -21,7 +21,7 @@ function find(name) {
 // The frame is as big as an iPhone 15 to 17, and a mouse counts as a finger.
 const adapt = (name, text) => (name === "style.css" ? text.replaceAll("(hover: none)", "(min-width: 0)").replaceAll("(hover: hover)", "(max-width: 0)")
   : name === "phone.css" ? `${text}\n:root { --top: 59px; --bottom: 34px; }\n.playing { --bottom: 21px; --notch: 59px; }\n` : text);
-const FAKE_APP = `<script>window.webkit = { messageHandlers: {
+const FAKE_APP = `<script src="/finger.js"></script><script>window.webkit = { messageHandlers: {
   save: { postMessage: (body) => { const r = new XMLHttpRequest(); r.open("POST", "/save"); r.send(JSON.stringify(body)); } },
   player: { postMessage: (on) => parent.turn?.(on) },
   log: { postMessage: (text) => console.log(text) } } };</script>`;
@@ -43,6 +43,7 @@ createServer(async (req, res) => {
     // Keeps out websites that point their own name at this computer.
     if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(req.headers.host)) return send(403, "text/plain", "");
     if (url.pathname === "/") return send(200, "text/html; charset=utf-8", readFileSync(join(HERE, "preview.html")));
+    if (url.pathname === "/finger.js") return send(200, "text/javascript", readFileSync(join(HERE, "finger.js")));
     if (url.pathname === "/changes") {
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
       open.add(res);

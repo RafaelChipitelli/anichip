@@ -1,6 +1,5 @@
 // What library.mjs, cache.mjs and mpv.mjs use of Node. The files are kept by the app (App.swift): all
-// of them are read when it opens, and each is sent back when it is written.
-const files = await (await fetch("/data")).json(); // name -> text
+// of them are read when it opens (`files`, in boot.js), and each is sent back when it is written.
 
 export const existsSync = (name) => name in files;
 export const readFileSync = (name) => files[name];
