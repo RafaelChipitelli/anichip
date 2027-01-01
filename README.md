@@ -37,7 +37,11 @@ It works on Windows 10 and 11 (64-bit) and updates itself when you click **Updat
 - **Watch history**: how many shows, episodes and hours you have watched.
 - **Your history stays on your computer.**
 
-![Episodes of a show, with the choice between the original audio and the English dub](images/episodes.jpg)
+![Episodes of a show, with the original audio or the English dub, and icons that open it on other sites](images/episodes.jpg)
+
+| Keep favorites, and right-click for more | See what you watched |
+|---|---|
+| ![The row of favorites, and the right-click menu of a show](images/favorites.jpg) | ![Watch history, with the shows, episodes and hours](images/history.jpg) |
 
 | Browse each season | Find what is dubbed |
 |---|---|
@@ -115,6 +119,8 @@ The icons next to each show, also on its own page, open it on MyAnimeList, AniLi
 <summary><b>Find out what is not working</b></summary>
 
 Click the gear, then **Service health**. It tests your internet and every site anichip depends on, and says what stopped and since when. A red dot on the gear means something is not working. anichip checks again every minute and tells you when it is back.
+
+![Service health, with everything working](images/health.jpg)
 
 </details>
 
