@@ -102,7 +102,7 @@ Wait a minute and try again, since the video site may be down. New episodes can 
 <details>
 <summary><b>The update does not show up</b></summary>
 
-Close the app and open it again. You can also download the installer from this page and run it over the version you have. Your list stays as it is.
+Close the app and open it again. You can also download the installer from this page and open it: it offers **Update**, or **Repair** when you already have that version and a file is broken. Your list stays as it is.
 
 </details>
 

@@ -57,6 +57,9 @@ a version signed with `.data/update-key.pem`: without that file no update can be
 The installer has no Windows certificate, so Windows warns before running it. `paths.mjs` tells an
 installed app from a checkout.
 
+The screens of the installer and the uninstaller are drawn by the code in `installer/anichip.iss`. Over an
+installed copy it offers to update or repair it.
+
 ## Reaching it from the phone
 
 [Tailscale](https://tailscale.com) puts the phone and the computer on a private network and
