@@ -9,17 +9,17 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: npm ci
       - name: Build the app for the iPhone
         run: |
-          bash iphone/build.sh iphoneos out/Payload
+          bash iphone/build.sh iphoneos "$PWD/out/Payload"
           (cd out && zip -qr anichip.ipa Payload)
       - uses: actions/upload-artifact@v4
         with: { name: ipa, path: out/anichip.ipa, retention-days: 7 }
       - name: Play an episode on a simulated iPhone
         run: |
-          bash iphone/build.sh iphonesimulator sim
+          bash iphone/build.sh iphonesimulator "$PWD/sim"
           id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
           xcrun simctl install "$id" sim/anichip.app
