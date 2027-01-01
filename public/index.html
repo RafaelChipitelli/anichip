@@ -20,6 +20,11 @@
       <label>Anime titles<select id="names"><option value="english">English</option><option value="original">Original</option></select></label>
       <label>Subtitles<select id="subs"></select></label>
     </div>
+    <div id="window" hidden>
+      <button aria-label="Minimize" data-do="minimize"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+      <button aria-label="Maximize" data-do="maximize"><svg viewBox="0 0 10 10"><path class="one" d="M.5.5h9v9h-9z"/><path class="two" d="M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2"/></svg></button>
+      <button aria-label="Close" data-do="close"><svg viewBox="0 0 10 10"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg></button>
+    </div>
   </header>
   <main id="view"></main>
   <p id="toast" role="status" hidden></p>

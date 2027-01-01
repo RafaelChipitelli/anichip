@@ -13,7 +13,10 @@ powershell -ExecutionPolicy Bypass -File shortcut.ps1   # puts an icon on the de
 ```
 
 The icon runs `open.mjs`, which starts the server in the background when needed and opens the app in its
-own window, with no terminal. The server keeps running after the window closes, and writes to
+own window, with no terminal. Installed copies use `anichip.exe` (`window/anichip.cs`): WebView2
+with no title bar, where the page's header moves the window and has its buttons. A checkout, or a computer where that
+does not open, gets a window of Chrome or Edge with a profile of its own. Both keep their data in `browser` in the data
+folder. The server keeps running after the window closes, and writes to
 `.data/server.log`. After changing a `.mjs` file, restart it; for `public/`, opening the window again is enough.
 
 To run the server in a terminal instead:

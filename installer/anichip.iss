@@ -29,7 +29,7 @@ WizardSizePercent=120,105
 WizardImageFile=
 WizardSmallImageFile=..\images\icon.png
 WizardSmallImageBackColor=#141416
-; The server has no window to close; StopApp ends it.
+; StopApp ends the server and the window.
 CloseApplications=no
 
 [Messages]
@@ -48,12 +48,14 @@ Name: "{autodesktop}\anichip"; Filename: "{sys}\conhost.exe"; Parameters: "--hea
 
 [Run]
 Filename: "{sys}\conhost.exe"; Parameters: "--headless ""{app}\node.exe"" ""{app}\open.mjs"""; WorkingDir: "{app}"; Description: "Open anichip"; Flags: postinstall nowait skipifsilent
-; After an update asked for in the app (update.mjs), whose window is still open.
-Filename: "{sys}\conhost.exe"; Parameters: "--headless ""{app}\node.exe"" ""{app}\open.mjs"" --no-window"; WorkingDir: "{app}"; Flags: nowait; Check: IsUpdate
+; After an update asked for in the app (update.mjs). StopApp closed its window; one in a browser is still open.
+Filename: "{sys}\conhost.exe"; Parameters: "--headless ""{app}\node.exe"" ""{app}\open.mjs""{code:NoWindow}"; WorkingDir: "{app}"; Flags: nowait; Check: IsUpdate
 
 [UninstallDelete]
 ; mpv keeps its settings and cache here.
 Type: filesandordirs; Name: "{app}\mpv"
+; The browser data of the window (open.mjs). The watch history next to it stays.
+Type: filesandordirs; Name: "{localappdata}\anichip\browser"
 
 [Code]
 const
@@ -277,6 +279,14 @@ begin
     Result := DesktopIcon.Checked;
 end;
 
+var
+  HadWindow: Boolean; // anichip.exe was open
+
+function NoWindow(Param: String): String;
+begin
+  if HadWindow then Result := '' else Result := ' --no-window';
+end;
+
 // The server stays on after the window closes, and files in use cannot be replaced.
 procedure StopApp;
 var
@@ -286,13 +296,17 @@ begin
   try
     Service := CreateOleObject('WbemScripting.SWbemLocator');
     Service := Service.ConnectServer('.', 'root\cimv2');
-    Found := Service.ExecQuery('SELECT * FROM Win32_Process WHERE Name = "node.exe" OR Name = "mpv.exe"');
+    Found := Service.ExecQuery('SELECT * FROM Win32_Process WHERE Name = "node.exe" OR Name = "mpv.exe" OR Name = "anichip.exe"');
     for I := 0 to Found.Count - 1 do begin
       Process := Found.ItemIndex(I);
       if VarIsNull(Process.ExecutablePath) then Continue;
       if (CompareText(Process.ExecutablePath, ExpandConstant('{app}\node.exe')) = 0) or
          (CompareText(Process.ExecutablePath, ExpandConstant('{app}\mpv\mpv.exe')) = 0) then
         Process.Terminate();
+      if CompareText(Process.ExecutablePath, ExpandConstant('{app}\anichip.exe')) = 0 then begin
+        HadWindow := True;
+        Process.Terminate();
+      end;
     end;
     Sleep(1000);
   except

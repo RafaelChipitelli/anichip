@@ -59,6 +59,18 @@ nav a:hover { color: var(--text); }
 nav a.on { color: var(--text); font-weight: 600; }
 header form { position: relative; flex: 0 1 360px; min-width: 0; margin-left: auto; }
 header form::before { content: ""; position: absolute; left: 10px; top: 50%; width: 16px; height: 16px; margin-top: -8px; background: var(--muted); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5L20.5 20.5'/%3E%3C/svg%3E") center / contain; }
+/* The app's own window: the header is its title bar, with the buttons in the corner. */
+.app header { padding-right: calc(138px + 12px); }
+.app #settings { right: 150px; }
+#window { position: absolute; top: 0; right: 0; display: flex; height: 56px; }
+#window button { width: 46px; height: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+#window button:hover { background: #ffffff1a; }
+#window button:last-child:hover { background: #c42b1c; }
+#window svg { width: 10px; height: 10px; overflow: visible; fill: none; stroke: currentColor; }
+#window:not(.max) .two, #window.max .one { display: none; }
+#edge { position: fixed; inset: 0 0 auto; z-index: 80; height: 5px; cursor: ns-resize; }
+.app:has(#window.max) #edge { display: none; }
+
 #suggest { position: absolute; top: calc(100% + 8px); right: 0; width: min(400px, 100vw - 2 * var(--gutter)); max-height: calc(100dvh - 80px); padding: 6px; overflow-y: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 18px 50px #000000a6; }
 #suggest a { display: flex; align-items: center; gap: 12px; padding: 6px; border-radius: 9px; color: var(--text); font-size: 14px; text-decoration: none; }
 #suggest a:hover, #suggest a[aria-selected="true"] { background: var(--fill-2); }

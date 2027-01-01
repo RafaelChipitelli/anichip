@@ -1,5 +1,5 @@
 // What the desktop icon runs: starts the server if it is not running yet and opens the app in
-// its own window. The server stays on in the background, so mpv positions keep being saved.
+// its own window (window/anichip.cs), or in a window of Chrome or Edge where there is none. The server stays on in the background, so mpv positions keep being saved.
 import { spawn } from "node:child_process";
 import { existsSync, openSync } from "node:fs";
 import { join } from "node:path";
@@ -14,6 +14,11 @@ const BROWSERS = [
   "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
 ];
 
+// A browser profile of its own: without the person's Google photo on the taskbar icon, their
+// extensions or what they typed on other sites.
+const FOLDER = join(DATA, "browser");
+const PROFILE = [`--user-data-dir=${FOLDER}`, "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-features=Translate"];
+
 const isUp = () => fetch(APP, { signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false);
 const start = (command, args, options) => spawn(command, args, { detached: true, stdio: "ignore", ...options }).unref();
 
@@ -26,10 +31,24 @@ if (!up) {
     up = await isUp();
   }
 }
-const browser = BROWSERS.find(existsSync);
 // After an update the window is still open, waiting for the server.
 if (up && process.argv.includes("--no-window")) process.exit();
 // There is no terminal to show an error in, so open the log instead.
-if (up && browser) start(browser, [`--app=${APP}`]);
-else if (up) start("explorer.exe", [APP]); // the default browser, in a normal tab
-else start("notepad.exe", [LOG]);
+if (!up) start("notepad.exe", [LOG]);
+else if (process.argv.includes("--browser") || !(await openWindow())) {
+  const browser = BROWSERS.find(existsSync);
+  if (browser) start(browser, [`--app=${APP}`, ...PROFILE]);
+  else start("explorer.exe", [APP]); // the default browser, in a normal tab
+}
+
+// False when there is no anichip.exe (a checkout) or Windows blocks it.
+async function openWindow() {
+  try {
+    const child = spawn(join(ROOT, "anichip.exe"), [APP, FOLDER], { detached: true, stdio: "ignore" });
+    await new Promise((resolve, reject) => child.once("spawn", resolve).once("error", reject));
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}

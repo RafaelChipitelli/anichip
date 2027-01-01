@@ -170,6 +170,23 @@ function posterRow(shows) {
   return el("div", { className: "slider" }, back, row, on);
 }
 
+// In the app's own window (window/anichip.cs) the header is also the title bar.
+const host = window.chrome?.webview;
+if (host) {
+  const bar = document.getElementById("window");
+  document.documentElement.classList.add("app");
+  bar.hidden = false;
+  bar.addEventListener("click", (e) => host.postMessage(e.target.closest("button").dataset.do));
+  host.addEventListener("message", (e) => bar.classList.toggle("max", e.data === "maximized"));
+  document.querySelector("header").addEventListener("mousedown", (e) => {
+    if (e.button || e.target.closest("a, button, form, #update, #settings")) return;
+    host.postMessage(e.detail === 2 ? "maximize" : "move");
+  });
+  const edge = el("div", { id: "edge" }); // the top border, to resize
+  edge.addEventListener("pointerdown", () => host.postMessage("resize"));
+  document.body.append(edge);
+}
+
 const searchForm = document.getElementById("search");
 const onlyDubbed = () => /^#\/(dubbed|search\/[^/]*\/dub)$/.test(location.hash); // what is being looked at stays filtered
 function goSearch() {
