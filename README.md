@@ -2,12 +2,21 @@
 
 An anime player for Windows. Pick a show, press play, and it remembers where you stopped.
 
-### [⬇ Download anichip](https://github.com/RafaelChipitelli/anichip/releases/latest/download/anichip-setup.exe)
+### [🍿 Download anichip](https://github.com/RafaelChipitelli/anichip/releases/latest/download/anichip-setup.exe)
 
 One file with everything inside. No account, no setup, nothing else to install.
 Free and open source: use it, change it, share it.
 
 ![The home screen, ready to continue an episode](images/home.jpg)
+
+## What it does
+
+- **Continues where you stopped**, at the same episode and minute.
+- **Suggests what to watch next**, from the shows you watch and from what is popular now.
+- **Subtitles in 20 languages**, when the episode has them. Choose yours once, for every show.
+- **Shows when each episode came out**, when the next one airs, and the season of each show.
+- **Finds shows** by name, season, year or tag, from 1940 to what is only announced.
+- **Updates itself** with one click.
 
 ## Install
 
@@ -29,9 +38,11 @@ Free and open source: use it, change it, share it.
 2. **Click an episode.** The video opens in its own window after a few seconds, with subtitles.
 3. **Close it whenever you want.** Next time, **Continue** opens the same episode at the same minute.
 
+The big picture at the top of **Continue** goes through your last shows, some like them and some popular ones. Click its left or right side to go back or forward.
+
 An episode counts as watched once you have seen 80% of it. To mark one by hand, click the circle on its picture; the episodes before it are marked too.
 
-![Episodes of a show, with the watched ones marked](images/episodes.jpg)
+![Episodes of a show, with their dates and the watched ones marked](images/episodes.jpg)
 
 ![Browsing a season by year and tags](images/season.jpg)
 
