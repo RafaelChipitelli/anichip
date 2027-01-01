@@ -40,6 +40,13 @@ jobs:
           shot show '^#/show/.* [0-9]{3,} letters'
           shot player 'video [2-9].*subtitle "This'
           cat "$log"; cp "$log" shots/
+      - name: Why the app closed
+        if: failure()
+        run: |
+          for f in ~/Library/Logs/DiagnosticReports/anichip*.ips; do
+            tail -n +2 "$f" | jq '{captureTime, exception, termination, asi, lastExceptionBacktrace: [.lastExceptionBacktrace[]?.symbol], threads: [.threads[] | select(.triggered) | .frames[:25][] | .symbol]}'
+          done
+          xcrun simctl spawn booted log show --last 15m --predicate 'process == "anichip"' --style compact 2> /dev/null | grep -iE "error|fault|exception|terminat" | tail -40
       - name: Update the app from inside it
         run: |
           key=$(node iphone/test-updates.mjs out/anichip-iphone.json updates)
