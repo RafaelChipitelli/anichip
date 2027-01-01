@@ -302,10 +302,12 @@ export async function extras(mal) {
   return { episodes: await about.catch(orEmpty({})), similar: await similar(mal).catch(orEmpty([])) };
 }
 
-// { episode: "2026-10-06" } by AniList's calendar, which starts around 2016. The days are Japan's, as
-// in ani.zip.
-async function airDates(mal) {
-  const dates = {};
+// { episode: "2026-10-06" }. The days are Japan's, as in ani.zip.
+const airDates = async (mal) => Object.fromEntries(Object.entries(await airTimes(mal))
+  .map(([ep, at]) => [ep, new Date((at + 9 * 3600) * 1000).toISOString().slice(0, 10)]));
+// { episode: the second it went on air } by AniList's calendar, which starts around 2016.
+export async function airTimes(mal) {
+  const times = {};
   for (let page = 1, more = true; more && page <= 4; page++) {
     const [media] = await anilist(
       `query ($ids: [Int], $page: Int) { Page { media(idMal_in: $ids, type: ANIME) {
@@ -313,11 +315,11 @@ async function airDates(mal) {
       { ids: [mal], page },
     );
     for (const { episode, airingAt } of media?.airingSchedule.nodes ?? []) {
-      dates[episode] = new Date((airingAt + 9 * 3600) * 1000).toISOString().slice(0, 10);
+      times[episode] = airingAt;
     }
     more = media?.airingSchedule.pageInfo.hasNextPage;
   }
-  return dates;
+  return times;
 }
 
 const similar = (mal) => keep(`similar ${mal}`, async () => {

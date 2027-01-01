@@ -524,6 +524,17 @@ if (testVideo === "update") { // the other test: it takes every update offered
     if (version) updateBox.querySelector("button").click();
   }, 3000);
   setInterval(() => { if (!toast.hidden) tell("log", `says: ${toast.textContent}`); }, 1000);
+} else if (testVideo === "alerts") { // and the one of the notifications
+  setTimeout(() => {
+    const now = Date.now() / 1000;
+    const url = "https://raw.githubusercontent.com/RafaelChipitelli/anichip/iphone-test/iphone/test.vtt";
+    const plan = [["Found", 9000, url, "This is a sub.{0,2}title"], ["Not there", 9000, url, "nowhere"], ["Soon", 20], ["On time", 8]]
+      .map(([title, wait, url, find]) => ({ id: title, title, ep: "5", aired: now - 60, at: now + wait, url, find }));
+    plan[1].at = now + 600;
+    tell("save", { name: "alerts.json", text: JSON.stringify(plan) });
+    tell("alerts", true);
+    setTimeout(() => tell("check", true), 3000);
+  }, 3000);
 } else if (testVideo) {
   setInterval(() => {
     const video = document.querySelector("#player video");

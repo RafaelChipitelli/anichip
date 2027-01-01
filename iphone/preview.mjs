@@ -60,6 +60,7 @@ createServer({ maxHeaderSize: 8e6 }, async (req, res) => { // what is sent to ot
       if (/^[\w-]+\.json$/.test(name)) writeFileSync(join(DATA, name), text);
       return send(200, "text/plain", "");
     }
+    if (url.pathname === "/alerts") return send(200, "application/json", '{"allowed":true}');
     // UPDATE=9.9.9 shows the offer of a new version; "installing" it changes nothing.
     if (url.pathname === "/update") return send(200, "application/json", JSON.stringify({ current: updated ?? "0", ...(!updated && { version: process.env.UPDATE }) }));
     if (url.pathname === "/update/install") {
@@ -74,7 +75,7 @@ createServer({ maxHeaderSize: 8e6 }, async (req, res) => { // what is sent to ot
       if (req.headers.range) headers.Range = req.headers.range;
       const up = await fetch(ask.get("u"), { headers, method: ask.get("m") ?? "GET", body: ask.get("b") ?? undefined });
       const out = { "Content-Type": up.headers.get("content-type") ?? "application/octet-stream", "X-Url": up.url };
-      for (const h of ["retry-after", "content-range"]) if (up.headers.has(h)) out[h] = up.headers.get(h);
+      for (const h of ["retry-after", "content-range", "last-modified"]) if (up.headers.has(h)) out[h] = up.headers.get(h);
       res.writeHead(up.status, out);
       return res.end(Buffer.from(await up.arrayBuffer()));
     }

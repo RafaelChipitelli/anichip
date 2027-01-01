@@ -6,6 +6,7 @@ import { explain, status, test } from "./status.mjs";
 import { startSync, stopSync, sync, syncFirst, syncState, synced } from "./sync.mjs";
 import { episodes } from "./videos.mjs";
 
+export { planAlerts } from "./alerts.mjs";
 export { missingTimes, save, startOf } from "./mpv.mjs";
 export { UA } from "./provider.mjs";
 export { source, subtitleText } from "./videos.mjs";

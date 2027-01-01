@@ -1,27 +1,50 @@
 // anichip on the iPhone: a web view with the page in www/, and the requests it cannot make
 // itself. Websites refuse a page of another origin, and a page cannot set Referer.
 import AVFoundation
+import BackgroundTasks
 import CryptoKit
 import UIKit
+import UserNotifications
 import WebKit
 
 @main
-class AppDelegate: UIResponder, UIApplicationDelegate {
+class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
   var window: UIWindow?
 
   func application(_ app: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
     // Sound even with the silent switch on, as video apps do.
     try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+    UNUserNotificationCenter.current().delegate = self
+    Alerts.register()
+    // iOS also starts it only to look for new episodes, which needs no page.
+    if app.applicationState != .background { show() }
+    return true
+  }
+  func applicationWillEnterForeground(_ app: UIApplication) { show() }
+  private func show() {
+    guard window == nil else { return }
     window = UIWindow(frame: UIScreen.main.bounds)
     window?.rootViewController = PageController()
     window?.makeKeyAndVisible()
-    return true
+  }
+
+  func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+    [.banner, .list, .sound]
+  }
+  // A tap on a notification opens the page of its show.
+  @MainActor
+  func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    guard let id = response.notification.request.content.userInfo["id"] as? String else { return }
+    show()
+    (window?.rootViewController as? PageController)?.open(show: id)
   }
 }
 
 class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
   private var page: WKWebView!
   private var playing = false
+  private var ready = false // the page answers
+  private var wanted: String? // the show to open once it does
   private let finger = UIImpactFeedbackGenerator(style: .medium)
 
   override func loadView() {
@@ -30,7 +53,7 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
     config.mediaTypesRequiringUserActionForPlayback = []
     config.preferences.javaScriptCanOpenWindowsAutomatically = true // the links to other sites are looked up first
     config.setURLSchemeHandler(Files(), forURLScheme: "anichip")
-    for name in ["save", "player", "awake", "tap", "started", "log"] { config.userContentController.add(self, name: name) }
+    for name in ["save", "player", "awake", "tap", "started", "alerts", "check", "log"] { config.userContentController.add(self, name: name) }
     page = WKWebView(frame: .zero, configuration: config)
     page.isOpaque = false
     page.backgroundColor = UIColor(red: 0.043, green: 0.043, blue: 0.047, alpha: 1)
@@ -73,17 +96,38 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
     switch message.name {
     case "player": setPlaying(message.body as? Bool ?? false)
     case "awake": UIApplication.shared.isIdleTimerDisabled = message.body as? Bool ?? false // only while it plays
-    case "started": Web.started()
+    case "started":
+      Web.started()
+      ready = true
+      if let id = wanted { open(show: id) }
+    case "alerts": Alerts.update()
+    case "check": // only in the build test
+      guard UserDefaults.standard.string(forKey: "test") != nil else { return }
+      Task { @MainActor in
+        await Alerts.check()
+        note(await Alerts.state())
+      }
     case "tap": finger.impactOccurred() // felt by the finger that pulls the page down
     case "save":
       guard let file = message.body as? [String: String], let name = file["name"], let text = file["text"] else { return }
       Saved.write(name, text)
     default:
       guard UserDefaults.standard.string(forKey: "test") != nil else { return }
-      let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("log.txt")
-      let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-      try? "\(old)\(message.body)\n".write(to: file, atomically: true, encoding: .utf8)
+      note("\(message.body)")
     }
+  }
+
+  func open(show id: String) {
+    guard ready else { return wanted = id }
+    wanted = nil
+    guard let name = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-"))) else { return }
+    page.evaluateJavaScript("closePlayer?.(); location.hash = '#/anime/\(name)'; 0")
+  }
+
+  private func note(_ text: String) {
+    let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("log.txt")
+    let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+    try? "\(old)\(text)\n".write(to: file, atomically: true, encoding: .utf8)
   }
 
   // Other sites open in the browser.
@@ -93,6 +137,7 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
   }
   // iOS ends the page when it is short of memory.
   func webViewWebContentProcessDidTerminate(_ page: WKWebView) {
+    ready = false
     setPlaying(false)
     page.reload()
   }
@@ -116,6 +161,109 @@ enum Saved {
       files[name] = try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)
     }
     return (try? JSONSerialization.data(withJSONObject: files)) ?? Data("{}".utf8)
+  }
+}
+
+// The notifications of new episodes. The page says which ones to wait for, and when each should be on the site
+// (alerts.mjs). Each has a notification set for then, so it comes even if the app never runs again. When iOS
+// lets the app run in the background, it looks at the site: what is there is told at once, and what is not is put off.
+enum Alerts {
+  struct Episode: Codable {
+    let id: String, title: String, ep: String
+    let aired: Double
+    var at: Double
+    let url: String?, find: String?, agent: String?
+    var key: String { "\(id) \(ep)" }
+  }
+  private static let task = "io.github.rafaelchipitelli.anichip.episodes"
+  private static let file = "alerts.json"
+  private static let center = UNUserNotificationCenter.current()
+  private static var plan: [Episode] {
+    get { (try? JSONDecoder().decode([Episode].self, from: Data(contentsOf: Saved.folder.appendingPathComponent(file)))) ?? [] }
+    set { if let data = try? JSONEncoder().encode(newValue) { Saved.write(file, String(decoding: data, as: UTF8.self)) } }
+  }
+  // The ones found on the site, which are not told again.
+  private static var told: [String] {
+    get { UserDefaults.standard.stringArray(forKey: "told") ?? [] }
+    set { UserDefaults.standard.set(Array(newValue.suffix(100)), forKey: "told") }
+  }
+
+  static func register() {
+    BGTaskScheduler.shared.register(forTaskWithIdentifier: task, using: .main) { run in
+      let work = Task { @MainActor in
+        await check()
+        run.setTaskCompleted(success: !Task.isCancelled)
+      }
+      run.expirationHandler = { work.cancel() }
+    }
+  }
+  // Asks iOS to run the app once the next episode is on air. iOS chooses when, from how much the app is used.
+  private static func ask() {
+    BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: task)
+    guard let first = plan.filter({ $0.url != nil && !told.contains($0.key) }).map(\.aired).min() else { return }
+    let request = BGAppRefreshTaskRequest(identifier: task)
+    request.earliestBeginDate = max(Date(timeIntervalSince1970: first), Date(timeIntervalSinceNow: 15 * 60))
+    try? BGTaskScheduler.shared.submit(request)
+  }
+
+  // After the page wrote the plan.
+  static func update() {
+    center.removeAllPendingNotificationRequests()
+    let waiting = plan.filter { !told.contains($0.key) && $0.at > Date().timeIntervalSince1970 }
+    ask()
+    guard !waiting.isEmpty else { return }
+    #if targetEnvironment(simulator)
+    let options: UNAuthorizationOptions = [.alert, .sound, .provisional] // nobody is there to answer
+    #else
+    let options: UNAuthorizationOptions = [.alert, .sound]
+    #endif
+    center.requestAuthorization(options: options) { allowed, _ in
+      guard allowed else { return }
+      for episode in waiting { set(episode, at: episode.at) }
+    }
+  }
+  private static func set(_ episode: Episode, at: Double?) {
+    let content = UNMutableNotificationContent()
+    content.title = "New episode released"
+    content.body = "\(episode.title), episode \(episode.ep)"
+    content.sound = .default
+    content.userInfo = ["id": episode.id]
+    let wait = at.map { UNTimeIntervalNotificationTrigger(timeInterval: max(1, $0 - Date().timeIntervalSince1970), repeats: false) }
+    center.add(UNNotificationRequest(identifier: episode.key, content: content, trigger: wait)) // takes the place of the one set before
+  }
+
+  static func check() async {
+    for var episode in plan where !told.contains(episode.key) {
+      let now = Date().timeIntervalSince1970
+      // After its time the notification was shown already.
+      guard episode.aired <= now, episode.at > now, let find = episode.find, let url = episode.url.flatMap({ URL(string: $0) }) else { continue }
+      var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+      request.setValue(episode.agent, forHTTPHeaderField: "User-Agent")
+      guard let (data, response) = try? await URLSession.shared.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200 else { continue }
+      if String(decoding: data, as: UTF8.self).range(of: find, options: .regularExpression) != nil {
+        set(episode, at: nil)
+        told.append(episode.key)
+      } else if episode.at < now + 3600 {
+        episode.at = now + 3600
+        set(episode, at: episode.at)
+        plan = plan.map { $0.key == episode.key ? episode : $0 }
+      }
+    }
+    ask()
+  }
+
+  static func allowed() async -> Bool? {
+    switch await center.notificationSettings().authorizationStatus {
+    case .notDetermined: return nil
+    case .denied: return false
+    default: return true
+    }
+  }
+  static func state() async -> String { // for the build test
+    try? await Task.sleep(nanoseconds: 12_000_000_000)
+    let shown = await center.deliveredNotifications().map { $0.request.content.body }.sorted()
+    let set = await center.pendingNotificationRequests().map { "\($0.content.body) in \(Int(($0.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval ?? 0))s" }.sorted()
+    return "shown: \(shown) set: \(set)"
   }
 }
 
@@ -217,7 +365,7 @@ enum Web {
 }
 
 // anichip://app/<file> is a file of the pages, anichip://app/data is everything in Saved,
-// anichip://app/update tells of a new version and anichip://app/update/install gets it, and
+// anichip://app/alerts says if notifications are allowed, anichip://app/update tells of a new version and anichip://app/update/install gets it, and
 // anichip://app/fetch?u=<address>&h=<headers>&m=<method>&b=<body> is that address, asked for by the app.
 class Files: NSObject, WKURLSchemeHandler {
   private var running: [ObjectIdentifier: URLSessionDataTask?] = [:] // main thread only
@@ -227,14 +375,15 @@ class Files: NSObject, WKURLSchemeHandler {
   func webView(_ page: WKWebView, start task: WKURLSchemeTask) {
     let url = task.request.url!
     if url.path == "/data" { return answer(task, url, 200, ["Content-Type": "application/json"], Saved.all()) }
-    if url.path.hasPrefix("/update") {
+    if url.path == "/alerts" || url.path.hasPrefix("/update") {
       let id = ObjectIdentifier(task)
       running.updateValue(nil, forKey: id)
       Task { @MainActor in
         var (status, type, data) = (200, "application/json", Data())
         do {
           if url.path == "/update/install" { try await Web.install() }
-          data = try JSONSerialization.data(withJSONObject: await Web.check())
+          let about: [String: Any] = url.path == "/alerts" ? ["allowed": await Alerts.allowed() ?? NSNull()] : await Web.check()
+          data = try JSONSerialization.data(withJSONObject: about)
         } catch {
           (status, type, data) = (502, "text/plain", Data(error.localizedDescription.utf8))
         }
@@ -269,7 +418,7 @@ class Files: NSObject, WKURLSchemeHandler {
         }
         var headers = ["Content-Type": http.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream"]
         headers["X-Url"] = http.url?.absoluteString // where it ended up, see boot.js
-        for name in ["Retry-After", "Content-Range"] { headers[name] = http.value(forHTTPHeaderField: name) }
+        for name in ["Retry-After", "Content-Range", "Last-Modified"] { headers[name] = http.value(forHTTPHeaderField: name) }
         self.answer(task, url, http.statusCode, headers, data)
       }
     }

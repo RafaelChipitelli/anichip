@@ -95,3 +95,11 @@ From then on it works by itself. Each device sends what you watched within a min
 | An episode does not open | Look at **Service health**, in the gear |
 
 Something else? [Tell me here](https://github.com/RafaelChipitelli/anichip/issues).
+
+## New episode alerts
+
+anichip tells you when a new episode comes out of a show you are up to date with. It is on unless you turn it off in the settings (the gear), and the iPhone asks once if anichip may notify you.
+
+- Each alert is set for when the episode should be on the site, going by how long the last ones of that show took. It comes even with the app closed.
+- Now and then the iPhone lets anichip look at the site while it is closed. Then the alert comes as soon as the episode is there, or waits if it is late. The iPhone chooses when, so an alert can still come a little before or after the episode.
+- The alerts are worked out when you open the app. What you watched on the PC counts from the next time you open it on the iPhone.

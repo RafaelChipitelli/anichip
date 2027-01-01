@@ -95,9 +95,9 @@ export function episodes(id) {
   }, () => lists.delete(id));
   return list;
 }
+export const listUrl = (id) => `${BASE}/api/theme/episode/list/${id.split("-").pop()}`;
 async function listOf(id) {
-  const numericId = id.split("-").pop();
-  const page = (await fetchText(`${BASE}/api/theme/episode/list/${numericId}`)).replace(/\\/g, "");
+  const page = (await fetchText(listUrl(id))).replace(/\\/g, "");
   const list = [];
   for (const item of page.split("ep-item").slice(1)) {
     // Check the slug too: ids from the older provider have the same shape.
