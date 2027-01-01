@@ -807,7 +807,14 @@ async function change(path, params) {
     return false;
   }
 }
-const markEpisode = (id, title, ep, done) => change("/api/mark", { id, title, ep, done });
+// Marking an episode marks the ones before it too, so that can be taken back.
+async function markEpisode(id, title, ep, done) {
+  const count = () => Object.values(shelf.shows[id]?.eps ?? {}).filter((e) => e.done).length;
+  const before = count();
+  if (!(await change("/api/mark", { id, title, ep, done }))) return;
+  const by = count() - before;
+  if (Math.abs(by) > 1) notify(by > 0 ? `${by} episodes marked as watched.` : `${-by} episodes are not watched anymore.`, false, () => change("/api/unmark", {}));
+}
 async function forgetShow(id, show) {
   if (await change("/api/forget", { id })) notify(`${nameOf(show)} is out of your history.`, false, () => change("/api/restore", { id }));
 }

@@ -89,7 +89,7 @@ To find only dubbed shows, open **Dubbed**, or choose **English dub** in the res
 <details>
 <summary><b>Mark episodes as watched</b></summary>
 
-An episode counts as watched once you have seen 80% of it. To mark one by hand, click the circle on its picture. The episodes before it are marked too.
+An episode counts as watched once its ending starts, or at 90% when anichip does not know where that is. To mark one by hand, click the circle on its picture. The episodes before it are marked too.
 
 </details>
 

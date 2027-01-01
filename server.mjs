@@ -10,7 +10,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { extname, join } from "node:path";
-import { allTags, backdrops, browse, canImport, extras, favorite, favorites, forget, importOptions, importShows, latest, library, links, mark, recommended, restore, searchShows, show, warm } from "./library.mjs";
+import { allTags, backdrops, browse, canImport, extras, favorite, favorites, forget, importOptions, importShows, latest, library, links, mark, recommended, restore, searchShows, show, warm, unmark } from "./library.mjs";
 import { play, progress } from "./mpv.mjs";
 import { DATA, ROOT } from "./paths.mjs";
 import { explain, status, test } from "./status.mjs";
@@ -209,6 +209,10 @@ async function handle(req, res) {
     await mark({ id, title, ep, done: done === "true" });
     return json(res, {});
   }
+  if (path === "/api/unmark" && req.method === "POST" && isThisComputer(req)) {
+    unmark();
+    return json(res, {});
+  }
   if (["/api/forget", "/api/restore"].includes(path) && req.method === "POST" && isThisComputer(req)) {
     (path === "/api/forget" ? forget : restore)(url.searchParams.get("id"));
     return json(res, {});
@@ -277,7 +281,7 @@ createServer((req, res) => {
   warm();
   setInterval(warm, 10 * 60 * 1000);
   sync();
-  setInterval(syncChanges, 3 * 60 * 1000);
+  setInterval(syncChanges, 60 * 1000);
   console.log(`anichip listening on ${HOST}:${PORT}`);
   console.log("Open one of these once on the phone to log in (keep it private):");
   for (const h of hosts) console.log(`  http://${h}:${PORT}/login?key=${SECRET}`);

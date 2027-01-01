@@ -324,11 +324,13 @@ export async function recommended() {
 
 // Marks episodes as watched up to and including `ep`, or, with done false, takes the mark off
 // `ep` and everything after it.
+let unmarked = null; // the last show marked, as it was before
 export async function mark({ id, title, ep, done }) {
   const list = (await episodes(id)).map((e) => e.ep);
   const at = list.indexOf(ep);
   if (at < 0) throw new Error(`Episode ${ep} not found.`);
   const eps = progress[id]?.eps ?? {};
+  unmarked = { id, show: structuredClone(progress[id]) };
   if (done) {
     for (const e of list.slice(0, at + 1)) eps[e] = { time: 0, duration: 0, ...eps[e], done: true };
   } else {
@@ -337,6 +339,16 @@ export async function mark({ id, title, ep, done }) {
   const last = done ? ep : (list.slice(0, at).findLast((e) => eps[e]) ?? null);
   if (last === null) delete progress[id];
   else progress[id] = { ...progress[id], title, eps, last, updatedAt: Date.now() };
+  persist();
+}
+
+// Takes back the last mark.
+export function unmark() {
+  if (!unmarked) return;
+  const { id, show } = unmarked;
+  if (show) progress[id] = { ...show, updatedAt: Date.now() };
+  else delete progress[id];
+  unmarked = null;
   persist();
 }
 

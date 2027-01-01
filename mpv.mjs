@@ -10,7 +10,11 @@ import { ask } from "./status.mjs";
 import { pick } from "./subtitles.mjs";
 
 const FILE = join(DATA, "progress.json");
-const DONE_AT = 0.8; // an episode counts as watched from this part of it on
+// An episode counts as watched when its ending starts, or from this part of it on when that is not known.
+// `ending` is [from, to, length of the video it was measured on].
+const DONE_AT = 0.9;
+const doneAt = (duration, ending) =>
+  (ending && ending[0] > duration / 2 && !(ending[2] && Math.abs(ending[2] - duration) > 5) ? Math.min(ending[0], duration * 0.95) : duration * DONE_AT);
 const SAVE_EVERY = 5000;
 
 // anime id -> { title, last, updatedAt, eps: { [ep]: { time, duration, done } } }
@@ -24,9 +28,9 @@ export function write(file, data) {
 }
 export const persist = () => write(FILE, progress);
 
-function save(id, title, ep, time, duration) {
+function save(id, title, ep, time, duration, ending) {
   const show = (progress[id] ??= { eps: {} });
-  const done = Boolean(show.eps[ep]?.done) || time >= duration * DONE_AT;
+  const done = Boolean(show.eps[ep]?.done) || time >= doneAt(duration, ending);
   show.eps[ep] = { time: Math.floor(time), duration: Math.floor(duration), done };
   Object.assign(show, { title, last: ep, updatedAt: Date.now() });
   persist();
@@ -123,7 +127,7 @@ async function missingTimes(id, ep, times) {
 export const isPlaying = (id) => current?.id === id;
 const startOf = (id, ep) => {
   const saved = progress[id]?.eps[ep];
-  return saved && !saved.done ? saved.time : 0;
+  return saved && !(saved.done && saved.time >= saved.duration * DONE_AT) ? saved.time : 0; // one seen to the end starts again
 };
 // Same title ani-cli sets: the per-show profiles in mpv.conf match on it.
 const mediaTitle = (title, ep) => `${title} Episode ${ep}`;
@@ -155,7 +159,8 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
 
   let time = null;
   let duration = null;
-  const store = () => { if (time !== null && duration) save(id, title, ep, time, duration); };
+  let ending = times.ed;
+  const store = () => { if (time !== null && duration) save(id, title, ep, time, duration, ending); };
   const timer = setInterval(store, SAVE_EVERY);
   const closed = new Promise((resolve) => {
     child.once("error", resolve);
@@ -193,9 +198,12 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
 
     const sendTimes = async (known) => {
       const of = ep;
+      ending = known.ed;
       send("script-message", "anichip-times", JSON.stringify(known));
       const all = await missingTimes(id, ep, known).catch(() => known);
-      if (ep === of) send("script-message", "anichip-times", JSON.stringify(all));
+      if (ep !== of) return;
+      ending = all.ed;
+      send("script-message", "anichip-times", JSON.stringify(all));
     };
 
     // Opens it in the same window, so full screen and volume stay as they are.

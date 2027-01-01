@@ -95,7 +95,7 @@ terminal), and Safari in HTTPS-Only mode refuses it.
 - `mpv.mjs` is for the computer the server runs on: there, clicking an episode opens it in mpv
   (which must be on the PATH) at the best quality. The position is saved to
   `.data/progress.json` every 5 seconds and when mpv closes; the next click resumes there. An
-  episode counts as watched at 80%. Other devices keep the browser player, with their own history.
+  episode counts as watched when its ending starts, or at 90%. Other devices keep the browser player, with their own history.
 - `player.lua` draws the controls in the mpv window, in place of mpv's own. The times of the opening and the ending come from
   the video site, and from [AniSkip](https://api.aniskip.com/api-docs) when it has none. "Next" loads the
   episode in the same mpv, so full screen, volume and the subtitle language stay.
