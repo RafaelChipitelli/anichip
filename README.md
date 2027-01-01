@@ -177,10 +177,31 @@ Something else? [Tell me here](https://github.com/RafaelChipitelli/anichip/issue
 
 I made anichip for free and I want it to stay free. [Fork it](https://github.com/RafaelChipitelli/anichip/fork) and change anything you like: the look, the features, the name. You do not need to ask. [DEVELOPING.md](DEVELOPING.md) shows how to run it, how it works and how to publish your own version. If you make something good and want it here too, open a pull request.
 
+## Thank you
+
+**[ani-cli](https://github.com/pystardust/ani-cli) is why anichip exists.** I watched anime with it in the terminal, and that gave me the idea of making an app. The way anichip finds the episodes is also a port of its code, in `provider.mjs`. If you like the terminal, use it, and give it a star.
+
+anichip also stands on the work of:
+
+| | |
+|---|---|
+| [mpv](https://mpv.io) | The video player on Windows |
+| [hls.js](https://github.com/video-dev/hls.js) | The video player on the iPhone |
+| [Node.js](https://nodejs.org) | Runs the app on Windows |
+| [Microsoft WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) | The window on Windows |
+| [AniList](https://anilist.co) | The details of each show, the seasons, and what is popular or new |
+| [TheTVDB](https://thetvdb.com) and [ani.zip](https://api.ani.zip) | The pictures, and the title and date of each episode |
+| [AniSkip](https://github.com/aniskip/aniskip-api) | When openings and endings start, from its community |
+| [Tabler Icons](https://tabler.io/icons) | Many of the icons |
+| [Inno Setup](https://jrsoftware.org/isinfo.php) | The installer |
+| [Sideloadly](https://sideloadly.io) | Puts the app on the iPhone |
+
+None of them is part of anichip or answers for it.
+
 ## About
 
 anichip is an unofficial personal project. It hosts no videos: they are streamed from a third-party website, which can change or stop working at any time. Whether you may watch them depends on the rules where you live.
 
-Show details come from [AniList](https://anilist.co), and pictures from [TheTVDB](https://thetvdb.com) and ani.zip. The installer includes [Node.js](https://nodejs.org), [mpv](https://mpv.io) (GPL) and [hls.js](https://github.com/video-dev/hls.js), with their licenses in the `licenses` folder of the installed app.
+The installer includes Node.js, mpv (GPL), hls.js and WebView2, with their licenses in the `licenses` folder of the installed app.
 
-The license is [GPL-3.0](LICENSE): you may use, change and share anichip, and a changed version that you share must be open under the same license. `provider.mjs` is a port of code from [ani-cli](https://github.com/pystardust/ani-cli), which has that license too. The anime artwork, including the app icon and the pictures on this page, belongs to its owners and is not covered by it. The same goes for the logos of MyAnimeList, AniList, LiveChart and Kitsu.
+The license is [GPL-3.0](LICENSE): you may use, change and share anichip, and a changed version that you share must be open under the same license. `provider.mjs` is a port of code from ani-cli, which has that license too. The anime artwork, including the app icon and the pictures on this page, belongs to its owners and is not covered by it. The same goes for the logos of MyAnimeList, AniList, LiveChart and Kitsu.

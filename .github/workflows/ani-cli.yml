@@ -1,0 +1,35 @@
+# Once a day: when ani-cli moves to another video site, or changes how it gets the videos, opens an issue
+# here, which GitHub sends by e-mail. KNOWN_* is what ani-cli had when provider.mjs was last compared with it.
+name: Watch ani-cli
+on:
+  schedule:
+    - cron: "17 20 * * *"
+  workflow_dispatch:
+permissions:
+  issues: write
+env:
+  KNOWN_SITE: https://miruro.cx
+  KNOWN_CODE: 9052fa64055a
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          curl -sSfL --retry 3 https://raw.githubusercontent.com/pystardust/ani-cli/master/ani-cli -o ani-cli
+          site=$(sed -nE 's/^[a-z_]+_base="(https[^"]+)".*/\1/p' ani-cli | sort -u | paste -sd ' ')
+          code=$(sed -n '/^# SCRAPING/,/^# select the quality/p' ani-cli | sha256sum | cut -c1-12)
+          version=$(sed -nE 's/^version_number="(.*)"/\1/p' ani-cli)
+          echo "ani-cli $version: $site, code $code"
+          if [ "$site" != "$KNOWN_SITE" ]; then title="ani-cli moved to another video site (code $code)"
+          elif [ "$code" != "$KNOWN_CODE" ]; then title="ani-cli changed how it gets the videos (code $code)"
+          else exit 0; fi
+          # One issue for each change, also after it is closed.
+          if gh issue list --state all --limit 200 --json title --jq '.[].title' | grep -qF "(code $code)"; then exit 0; fi
+          printf '%s\n' "ani-cli $version uses: ${site:-not found, its code is organized in another way}" "Before: $KNOWN_SITE" "" \
+            "[What changed](https://github.com/pystardust/ani-cli/commits/master/ani-cli)" "" \
+            "Compare it with \`provider.mjs\`, then update \`KNOWN_SITE\` and \`KNOWN_CODE\` ($code) in \`.github/workflows/ani-cli.yml\`." > body.md
+          gh issue create --title "$title" --body-file body.md --assignee "$GITHUB_REPOSITORY_OWNER"
