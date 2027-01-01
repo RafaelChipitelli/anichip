@@ -17,19 +17,7 @@ jobs:
           (cd out && zip -qr anichip.ipa Payload)
       - uses: actions/upload-artifact@v4
         with: { name: ipa, path: out/anichip.ipa, retention-days: 7 }
-      - name: See if the video site answers this computer at all
-        run: |
-          cat > ask.mjs <<'EOF'
-          import { UA, episodes, source } from "./provider.mjs";
-          const [first] = await episodes("frieren-beyond-journeys-end-481");
-          const found = await source(first.epId);
-          for (const url of [found.master, found.subtitles[0].src]) {
-            const res = await fetch(url, { headers: { "User-Agent": UA, Referer: found.referer } });
-            console.log(res.status, res.headers.get("server"), (await res.text()).slice(0, 200));
-          }
-          EOF
-          node ask.mjs || true
-      - name: Play an episode on a simulated iPhone
+      - name: Play a video on a simulated iPhone
         run: |
           bash iphone/build.sh iphonesimulator "$PWD/sim"
           id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
@@ -38,13 +26,10 @@ jobs:
           app=io.github.rafaelchipitelli.anichip
           log="$(xcrun simctl get_app_container "$id" $app data)/Documents/log.txt"
           mkdir shots
-          # An episode, and a public test video with the same kind of stream.
-          for show in frieren https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8; do
-            name=$([[ $show == https* ]] && echo public || echo episode)
-            xcrun simctl launch --terminate-running-process "$id" $app -test "$show"
-            sleep 30; xcrun simctl io "$id" screenshot "shots/$name.png"
-            cat "$log"; mv "$log" "shots/$name.txt"
-          done
+          # A public video: the site of the episodes refuses GitHub's computers.
+          xcrun simctl launch "$id" $app -test https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+          for i in 1 2 3 4; do sleep 12; xcrun simctl io "$id" screenshot "shots/$i.png"; done
+          cat "$log"; cp "$log" shots/
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots, retention-days: 1 }

@@ -33,28 +33,40 @@ async function play(show, episode) {
   say(`Loading ${show.title}, episode ${episode.ep}...`);
   hls?.destroy();
   video.replaceChildren();
-  video.hidden = false;
   const found = await source(episode.epId);
   const subtitle = pick(found.subtitles, "English");
   if (subtitle) {
     // The video plays without them when they do not come.
     const vtt = await fetchText(subtitle.src, found.referer).catch((err) => log(`subtitles: ${err.message}`));
-    if (vtt) {
-      const track = document.createElement("track");
-      track.kind = "subtitles";
-      track.label = subtitle.lang;
-      track.src = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
-      track.default = true;
-      video.append(track);
-    }
+    if (vtt) addSubtitles(vtt, subtitle.lang);
   }
   video.addEventListener("playing", () => say(`${show.title}, episode ${episode.ep}`), { once: true });
   watch(found.master, found.referer);
 }
 
+function addSubtitles(vtt, lang) {
+  const track = document.createElement("track");
+  track.kind = "subtitles";
+  track.label = lang;
+  track.src = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
+  video.append(track);
+  // `default` is not enough: the iPhone follows its own caption settings and leaves the track off.
+  // It decides again when the video starts.
+  const show = () => { track.track.mode = "showing"; };
+  show();
+  track.addEventListener("load", show);
+  video.addEventListener("playing", show, { once: true });
+}
+
 function watch(master, referer) {
+  video.hidden = false;
   if (!Hls.isSupported()) throw new Error("This iPhone needs iOS 17.1 or newer.");
-  hls = new Hls({ loader: loaderFor(referer) });
+  hls = new Hls({
+    loader: loaderFor(referer),
+    // Start in the best quality, as for a fast connection, rather than measure it with the worst one.
+    abrEwmaDefaultEstimate: 20e6,
+    testBandwidth: false,
+  });
   hls.on(Hls.Events.ERROR, (_, data) => {
     log(`hls: ${data.type} ${data.details} ${data.response?.code ?? ""} ${data.error?.message ?? ""}`);
     if (data.fatal) say(`The video stopped: ${data.details} (${data.response?.code ?? data.error?.message ?? "no details"}).`);
@@ -106,7 +118,11 @@ form.addEventListener("submit", (event) => {
 
 // The build test: taps the first show and its first episode, and notes how the video goes.
 const test = new URLSearchParams(location.search).get("test");
-if (test?.startsWith("https:")) watch(test, null);
+if (test?.startsWith("https:")) {
+  addSubtitles("WEBVTT\n\n00:00.000 --> 05:00.000\nThis is a subtitle", "English");
+  watch(test, null);
+  setTimeout(() => { try { video.webkitEnterFullscreen(); } catch (err) { log(`fullscreen: ${err.message}`); } }, 20000);
+}
 else if (test) {
   log(`ManagedMediaSource ${typeof ManagedMediaSource}, hls.js ${Hls.isSupported()}`);
   attempt(find(test).then(() => {
@@ -118,4 +134,4 @@ else if (test) {
     }, 500);
   }));
 }
-if (test) setInterval(() => log(`time ${video.currentTime.toFixed(1)} size ${video.videoWidth}x${video.videoHeight} ready ${video.readyState} paused ${video.paused} cues ${video.textTracks[0]?.cues?.length ?? 0} error ${video.error?.code ?? "none"}`), 3000);
+if (test) setInterval(() => log(`time ${video.currentTime.toFixed(1)} size ${video.videoWidth}x${video.videoHeight} ready ${video.readyState} paused ${video.paused} cues ${video.textTracks[0]?.cues?.length ?? 0} ${video.textTracks[0]?.mode} error ${video.error?.code ?? "none"}`), 3000);
