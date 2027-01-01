@@ -4,8 +4,8 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
-import { DATA, MPV } from "./paths.mjs";
-import { fetchText, source } from "./provider.mjs";
+import { DATA, MPV, ROOT } from "./paths.mjs";
+import { episodes, fetchText, malId, source } from "./provider.mjs";
 import { pick } from "./subtitles.mjs";
 
 const FILE = join(DATA, "progress.json");
@@ -91,28 +91,52 @@ function openPipe(path, child) {
   });
 }
 
-// Resolves once the video is on screen, with the second it started from and the subtitle language.
-export async function play(id, title, ep, epId, wanted) {
-  const { master, referer, subtitles } = await source(epId);
+// What mpv needs to open an episode.
+async function prepare(epId, wanted) {
+  const { master, referer, subtitles, times } = await source(epId);
   const subtitle = pick(subtitles, wanted);
   const [{ video, audio }, files] = await Promise.all([
     bestStream(master, referer),
     subtitle ? saveSubtitles(subtitles, subtitle, referer) : [],
   ]);
+  return { video, audio, files, referer, times, lang: subtitle?.lang ?? null };
+}
+
+// The times the site does not have may be on AniSkip, where people send them in. They come with the
+// length of the video they are from, so the player can leave out those of a different cut.
+async function missingTimes(id, ep, times) {
+  const types = ["op", "ed"].filter((type) => !times[type]);
+  const mal = types.length && (await malId(id));
+  if (!mal) return times;
+  const query = `${types.map((type) => `types[]=${type}`).join("&")}&episodeLength=0`;
+  const res = await fetch(`https://api.aniskip.com/v2/skip-times/${mal}/${ep}?${query}`, { signal: AbortSignal.timeout(10000) });
+  const { results = [] } = await res.json();
+  const found = results.map((r) => [r.skipType, [r.interval.startTime, r.interval.endTime, r.episodeLength]]);
+  return { ...Object.fromEntries(found), ...Object.fromEntries(Object.entries(times).filter(([, t]) => t)) };
+}
+const startOf = (id, ep) => {
+  const saved = progress[id]?.eps[ep];
+  return saved && !saved.done ? saved.time : 0;
+};
+// Same title ani-cli sets: the per-show profiles in mpv.conf match on it.
+const mediaTitle = (title, ep) => `${title} Episode ${ep}`;
+
+// Resolves once the video is on screen, with the second it started from and the subtitle language.
+export async function play(id, title, ep, epId, wanted) {
+  const { video, audio, files, referer, times, lang } = await prepare(epId, wanted);
   // One player at a time. Waiting for the old one also gets its position saved.
   await stop();
 
-  const saved = progress[id]?.eps[ep];
-  const start = saved && !saved.done ? saved.time : 0;
+  const start = startOf(id, ep);
   const path = `\\\\.\\pipe\\anichip-${process.pid}-${++count}`;
   const child = spawn(MPV, [
     `--input-ipc-server=${path}`,
+    `--script=${join(ROOT, "player.lua")}`,
     `--referrer=${referer}`,
     ...(audio ? [`--audio-file=${audio}`] : []),
     ...files.map((file) => `--sub-file=${file}`),
     ...(files.length ? ["--sid=1"] : []),
-    // Same title ani-cli sets: the per-show profiles in mpv.conf match on it.
-    `--force-media-title=${title} Episode ${ep}`,
+    `--force-media-title=${mediaTitle(title, ep)}`,
     `--start=${start}`,
     "--force-window=immediate",
     "--",
@@ -138,16 +162,83 @@ export async function play(id, title, ep, epId, wanted) {
     throw new Error(err instanceof Error ? `Could not start mpv: ${err.message}` : "mpv closed before the video loaded.");
   });
   const playing = openPipe(path, child).then((pipe) => new Promise((resolve) => {
-    me.quit = () => pipe.write('{"command":["quit"]}\n');
+    const send = (...command) => pipe.write(`${JSON.stringify({ command })}\n`);
+    const observe = () => {
+      send("observe_property", 1, "time-pos");
+      send("observe_property", 2, "duration");
+      send("observe_property", 3, "current-tracks/sub/title");
+    };
+    me.quit = () => send("quit");
     pipe.on("error", () => {}); // mpv closing the pipe; the exit handler does the rest
-    pipe.write('{"command":["observe_property",1,"time-pos"]}\n{"command":["observe_property",2,"duration"]}\n');
+
+    // The button for the episode after this one. With one, the window stays open at the end.
+    let next = null;
+    const offerNext = async () => {
+      const list = await episodes(id).catch(() => []);
+      const at = list.findIndex((e) => e.ep === ep);
+      next = at < 0 ? null : list[at + 1] ?? null;
+      send("set_property", "keep-open", next ? "yes" : "no");
+      send("script-message", "anichip-next", next?.ep ?? "");
+    };
+
+    const sendTimes = async (known) => {
+      const of = ep;
+      send("script-message", "anichip-times", JSON.stringify(known));
+      const all = await missingTimes(id, ep, known).catch(() => known);
+      if (ep === of) send("script-message", "anichip-times", JSON.stringify(all));
+    };
+
+    // Opens it in the same window, so full screen and volume stay as they are.
+    let opened = lang; // the subtitles it was opened with, and the ones on screen now
+    let shown = null;
+    let switching = false; // from the order to open it until mpv starts on it
+    const openNext = async () => {
+      const to = next;
+      try {
+        // Another language picked with J is the one to go on with.
+        if (shown && shown !== opened) wanted = shown;
+        const file = await prepare(to.epId, wanted);
+        opened = file.lang;
+        store();
+        switching = true;
+        time = duration = null;
+        ep = to.ep;
+        send("unobserve_property", 1);
+        send("unobserve_property", 2);
+        send("unobserve_property", 3);
+        send("set_property", "referrer", file.referer);
+        send("set_property", "audio-files", file.audio ? [file.audio] : []);
+        send("set_property", "sub-files", file.files);
+        send("set_property", "force-media-title", mediaTitle(title, ep));
+        send("set_property", "start", String(startOf(id, ep)));
+        send("loadfile", file.video, "replace", -1, file.files.length ? "sid=1" : "");
+        send("set_property", "pause", false);
+        send("script-message", "anichip-next", "");
+        if (wanted && file.lang && file.lang !== wanted) send("show-text", `Subtitles: ${file.lang}`, 5000);
+        offerNext();
+        sendTimes(file.times);
+      } catch {
+        send("show-text", `Episode ${to.ep} did not open. Try again in a minute.`, 5000);
+        send("script-message", "anichip-next", to.ep);
+      }
+    };
+
+    observe();
+    offerNext();
+    sendTimes(times);
     let rest = "";
     pipe.on("data", (chunk) => {
       const lines = (rest + chunk).split("\n");
       rest = lines.pop();
       for (const line of lines) {
         const msg = JSON.parse(line);
-        if (msg.event !== "property-change" || typeof msg.data !== "number") continue;
+        if (msg.event === "client-message" && msg.args[0] === "anichip-open-next") openNext();
+        if (msg.event === "start-file" && switching) {
+          switching = false;
+          observe();
+        }
+        if (msg.event === "property-change" && msg.id === 3 && !switching) shown = msg.data?.replace(/\.vtt$/, "");
+        if (msg.event !== "property-change" || switching || typeof msg.data !== "number") continue;
         if (msg.id === 1) time = msg.data;
         else duration = msg.data;
         if (time !== null && duration) resolve();
@@ -155,5 +246,5 @@ export async function play(id, title, ep, epId, wanted) {
     });
   }));
   await Promise.race([playing, failed]);
-  return { start, lang: subtitle?.lang ?? null };
+  return { start, lang };
 }

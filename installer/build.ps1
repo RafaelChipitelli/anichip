@@ -8,7 +8,7 @@ $mpv = "$(scoop prefix mpv)"
 if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 New-Item -ItemType Directory -Force $app, "$app\mpv\portable_config", "$app\node_modules\hls.js\dist", "$app\licenses" | Out-Null
 
-Copy-Item "$root\*.mjs", "$root\package.json", "$root\subtitle-lines.json", $node $app
+Copy-Item "$root\*.mjs", "$root\package.json", "$root\subtitle-lines.json", "$root\player.lua", $node $app
 Copy-Item "$root\public" $app -Recurse
 Copy-Item "$root\node_modules\hls.js\dist\hls.min.js" "$app\node_modules\hls.js\dist"
 Copy-Item "$mpv\mpv.exe", "$mpv\vulkan-1.dll" "$app\mpv"

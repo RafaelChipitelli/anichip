@@ -94,7 +94,8 @@ export async function malId(id) {
   return found;
 }
 
-// Resolves one episode to { master, referer, subtitles: [{ lang, src }] }.
+// Resolves one episode to { master, referer, subtitles: [{ lang, src }], times }, where times has
+// the start and end of the opening (op) and the ending (ed), in seconds, when the site knows them.
 export async function source(epId, mode = "sub") {
   const embed = await embedUrl(epId, mode);
   if (!embed) throw new Error(`No ZokoAnime ${mode} server for episode ${epId}`);
@@ -105,5 +106,8 @@ export async function source(epId, mode = "sub") {
   const json = deobfuscate(blob);
   const master = json.match(/"src":"([^"]*\.m3u8[^"]*)"/)?.[1];
   if (!master) throw new Error("No m3u8 in player config");
-  return { master, referer, subtitles: byLanguage(JSON.parse(json).subtitles ?? []) };
+  const { subtitles, skip } = JSON.parse(json);
+  const part = (t) => (t?.end > t?.start ? [t.start, t.end] : undefined);
+  const times = { op: part(skip?.intro), ed: part(skip?.outro) };
+  return { master, referer, subtitles: byLanguage(subtitles ?? []), times };
 }

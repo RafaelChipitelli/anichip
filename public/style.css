@@ -204,7 +204,7 @@ header { transition: background-color .2s var(--ease), border-color .2s var(--ea
 .cards .art { position: absolute; inset: 0 0 0 auto; z-index: -1; width: 60%; height: 100%; object-fit: cover; opacity: .38; mask: linear-gradient(270deg, #000, #0000); }
 .cards .pic { flex: none; width: 60px; height: 88px; min-height: 0; padding: 0; border: 0; border-radius: 8px; overflow: hidden; }
 .cards .pic > * { display: block; width: 100%; height: 100%; object-fit: cover; }
-.cards article > div { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.cards article > div:not(.pic) { display: grid; gap: 1px; flex: 1; min-width: 0; }
 .cards h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .cards h3 a { color: inherit; text-decoration: none; }
 .cards h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -214,6 +214,9 @@ header { transition: background-color .2s var(--ease), border-color .2s var(--ea
 .cards .bar { margin-top: 6px; }
 .cards .go { flex: none; width: 40px; padding: 0; border-color: transparent; background: var(--text); color: var(--bg); }
 .cards .go:hover:not(:disabled) { background: #fff; }
+.cards .go::after { content: ""; position: absolute; inset: 0; }
+.cards small a { position: relative; z-index: 1; color: inherit; text-decoration: none; }
+.cards small a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 
 /* Covers: nothing competes with the picture. */
 .posters { display: grid; gap: 24px 12px; grid-template-columns: repeat(auto-fill, minmax(min(var(--card), 42%), 1fr)); }

@@ -610,12 +610,13 @@ function showCard([id, show, next]) {
       el("div", {}, name, el("small", { textContent: `Up to date. Episode ${meta.next.episode}:` }), el("strong", { textContent: airsText(meta.next) }))), meta);
   }
   const verb = `${next.time ? "Continue" : "Watch"} ${show.title}`;
-  const play = () => continueShow(id, show);
+  // The play button covers the whole card (see .go in style.css), except the link to the episodes.
   return tinted(el("article", { className: "ready" }, ...art,
-    button("pic", verb, play, cover(show)),
-    el("div", {}, name, el("strong", { textContent: episodeOf(next, meta) }),
-      el("small", { textContent: next.time ? `Stopped at ${clock(next.time)}` : "Ready to watch" }), ...(next.time ? [bar(next)] : [])),
-    button("go", verb, play, icon("play"))), meta);
+    el("div", { className: "pic" }, cover(show)),
+    el("div", {}, el("h3", { textContent: show.title }), el("strong", { textContent: episodeOf(next, meta) }),
+      el("small", {}, next.time ? `Stopped at ${clock(next.time)}` : "Ready to watch", " · ", el("a", { href, textContent: "All episodes" })),
+      ...(next.time ? [bar(next)] : [])),
+    button("go", verb, () => continueShow(id, show), icon("play"))), meta);
 }
 
 // What the page on screen was drawn from, to tell when it is out of date.

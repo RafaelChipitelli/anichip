@@ -12,6 +12,7 @@ Free and open source: use it, change it, share it.
 ## What it does
 
 - **Continues where you stopped**, at the same episode and minute.
+- **Goes to the next episode in the same window**, and skips the opening and the ending.
 - **Suggests what to watch next**, from the shows you watch and from what is popular now.
 - **Subtitles in 20 languages**, when the episode has them. Choose yours once, for every show.
 - **Shows when each episode came out**, when the next one airs, and the season of each show.
@@ -52,15 +53,23 @@ Choose the language in **Subtitles**, at the top of the app. It applies to every
 
 Not every episode has every language. Most new shows have many, older ones may have only English. When yours is missing, the episode opens in English and the app tells you.
 
+### Next episode, opening and ending
+
+When the ending starts, **Next episode** shows up at the top right. It opens the next one in the same window. If you do not click it, the video waits for you at the end.
+
+**Skip opening** and **Skip ending** show up when those parts start. Some episodes do not have their times, so the buttons do not appear there.
+
 ### Keys in the video window
 
 | Key | What it does |
 |---|---|
-| `Space` | Pause or play |
+| `Space` or a click | Pause or play |
 | `F` | Full screen |
 | `←` `→` | Back or forward 5 seconds |
 | `↓` `↑` | Back or forward 1 minute |
 | `9` `0` | Volume down or up |
+| `N` | Next episode |
+| `Enter` | Skip the opening or the ending |
 | `J` | Next subtitle language |
 | `V` | Hide or show subtitles |
 | `Q` | Close and save your place |
@@ -187,6 +196,9 @@ terminal), and Safari in HTTPS-Only mode refuses it.
   (which must be on the PATH) at the best quality. The position is saved to
   `.data/progress.json` every 5 seconds and when mpv closes; the next click resumes there. An
   episode counts as watched at 80%. Other devices keep the browser player, with their own history.
+- `player.lua` draws the controls in the mpv window, in place of mpv's own. The times of the opening and the ending come from
+  the video site, and from [AniSkip](https://api.aniskip.com/api-docs) when it has none. "Next" loads the
+  episode in the same mpv, so full screen, volume and the subtitle language stay.
 - `library.mjs` fills the home screen of that computer. Import reads the public MyAnimeList list of
   the user in `.data/config.json` (`{ "malUser": "name" }`) and the ani-cli history, matches both
   by the MyAnimeList id in the video address, and saves only what is confirmed on the page. It
