@@ -8,15 +8,22 @@ import { DATA } from "./paths.mjs";
 // `client` is the Client ID of an app registered at https://myanimelist.net/apiconfig, which may not be made
 // public. So it is not in the code: it is put in the file by hand, and sync.mjs takes it to the other devices.
 // Without one, the page does not show any of this.
-const FILE = join(DATA, "mal.json"); // { client } and { token, refresh, expires, user, told, last }, or { back, secret } while signed out
+const FILE = join(DATA, "mal.json"); // { client } and { token, refresh, expires, user, since, told, last }, or { back, secret } while signed out
 const API = "https://api.myanimelist.net/v2";
 const LOGIN = "https://myanimelist.net/v1/oauth2";
 const DAY = 24 * 60 * 60 * 1000;
-let link = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
+let link = {};
+try {
+  if (existsSync(FILE)) link = JSON.parse(readFileSync(FILE, "utf8"));
+} catch (err) {
+  console.error(`mal.json: ${err.message}`); // written by hand, and the rest works without it
+}
 let error = null;
+let later = 0; // when to go on after MyAnimeList refused
 export const malClient = () => link.client ?? null;
 export function useClient(client) {
-  link.client = client;
+  link = { client }; // a sign-in belongs to the Client ID it was made with
+  error = null;
   write(FILE, link);
 }
 
@@ -26,7 +33,7 @@ export function malState(back) {
   if (!link.client) return { on: false, url: null };
   if (link.token) return { on: true, user: link.user, last: link.last ?? null, error };
   if (link.back !== back) {
-    link = { client: link.client, back, secret: Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("") };
+    link = { ...link, back, secret: Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("") };
     write(FILE, link);
   }
   const query = new URLSearchParams({ response_type: "code", client_id: link.client, redirect_uri: back, code_challenge: link.secret, state: stateOf(link.secret) });
@@ -56,55 +63,59 @@ export async function signIn(address) {
   if (!answer.get("code")) throw new Error("MyAnimeList was not allowed to connect.");
   const tokens = await getToken({ grant_type: "authorization_code", code: answer.get("code"), code_verifier: secret, redirect_uri: back });
   const { name } = await ask(tokens.token, "/users/@me");
-  // What was watched until now is not sent, only what comes next.
-  link = { client: link.client, ...tokens, user: name, told: Object.fromEntries(shows().map(({ malId, top }) => [malId, top])) };
+  // What was watched until now is not sent, only what comes next. After a sign-in that ended by itself, it goes on from there.
+  const from = link.told && link.user === name ? { since: link.since, told: link.told }
+    : { since: Date.now(), told: Object.fromEntries(shows().map(({ malId, top }) => [malId, top])) };
+  link = { client: link.client, ...tokens, user: name, ...from };
   error = null;
+  later = 0;
   write(FILE, link);
 }
 export function signOut() {
-  link = { client: link.client };
+  const { client, ended, user, since, told } = link;
+  link = { client, ...(ended && { user, since, told }) };
   error = null;
   write(FILE, link);
 }
 
 // The shows with something watched to the end: { malId, title, top, count, here }, where `top` is the last
-// episode and `here` says that it was played, and not only marked.
-const shows = () => Object.values(progress).flatMap(({ malId, title, eps }) => {
+// episode, `here` says that it was played, and not only marked, and `at` is when.
+const shows = () => Object.values(progress).flatMap(({ malId, title, eps, updatedAt: at }) => {
   const done = Object.keys(eps).filter((ep) => eps[ep].done && Number(ep) >= 1);
   if (!malId || !done.length) return [];
   const last = done.reduce((a, b) => (Number(b) > Number(a) ? b : a));
-  return [{ malId, title, top: Math.floor(Number(last)), count: done.length, here: eps[last].duration > 0 }];
-});
+  return [{ malId, title, top: Math.floor(Number(last)), count: done.length, here: eps[last].duration > 0, at }];
+}).sort((a, b) => a.top - b.top); // of a show saved twice, the one further on counts
 
-const today = () => new Date().toLocaleDateString("sv"); // 2027-01-31
 // What to change in an entry of the list, or null for nothing.
-export function change({ top, count, here }, { num_episodes: total = 0, my_list_status: mine }) {
+export function change({ top, count, here, at }, { num_episodes: total = 0, my_list_status: mine }) {
   // AniList keeps in one season what MyAnimeList may have in two, and then the episodes go past its total.
   const watched = total && top > total ? Math.min(count, total) : top;
   if (watched <= (mine?.num_episodes_watched ?? 0) || mine?.status === "completed" || mine?.is_rewatching) return null;
+  const day = new Date(at).toLocaleDateString("sv"); // 2027-01-31
   const ends = Boolean(total) && watched >= total;
   return {
     num_watched_episodes: watched,
     status: ends ? "completed" : "watching",
-    ...(here && watched === 1 && !mine?.start_date && { start_date: today() }),
-    ...(here && ends && !mine?.finish_date && { finish_date: today() }),
+    ...(here && watched === 1 && !mine?.start_date && { start_date: day }),
+    ...(here && ends && !mine?.finish_date && { finish_date: day }),
   };
 }
 
 let seen = {}; // what was new the last time: it is sent if it is still there, which leaves time to undo a mark
-let later = 0; // when to go on after MyAnimeList refused
 async function send() {
-  const fresh = shows().filter(({ malId, top }) => top > (link.told[malId] ?? 0));
+  const mine = link;
+  if (link.expires - Date.now() < 3 * DAY) { // also with nothing to send, or it would end after a month without watching
+    const tokens = await getToken({ grant_type: "refresh_token", refresh_token: link.refresh });
+    if (link !== mine) return; // signed out meanwhile
+    Object.assign(link, tokens);
+    write(FILE, link);
+  }
+  // An old show may also arrive later, from another device.
+  const fresh = shows().filter(({ malId, top, at }) => at > link.since && top > (link.told[malId] ?? 0));
   const before = seen;
   seen = Object.fromEntries(fresh.map(({ malId, top }) => [malId, top]));
-  const mine = link;
-  for (const show of fresh.filter(({ malId }) => before[malId])) {
-    if (link.expires - Date.now() < 3 * DAY) {
-      const tokens = await getToken({ grant_type: "refresh_token", refresh_token: link.refresh });
-      if (link !== mine) return; // signed out meanwhile
-      Object.assign(link, tokens);
-      write(FILE, link);
-    }
+  for (const show of fresh.filter(({ malId, top }) => before[malId] === top)) {
     const path = `/anime/${show.malId}`;
     let sent = null;
     try {
@@ -135,6 +146,10 @@ export function tellMal() {
     if (link !== mine) return;
     const offline = err.name === "TimeoutError" || err instanceof TypeError;
     later = Date.now() + (offline ? 0 : 10 * 60 * 1000);
+    if (err.refused || err.status === 401) {
+      link.ended = true;
+      write(FILE, link);
+    }
     error = offline ? "MyAnimeList did not answer. It will be tried again."
       : err.refused || err.status === 401 ? "MyAnimeList does not accept this sign-in anymore. Sign out and in again."
         : `${err.message} It will be tried again.`;

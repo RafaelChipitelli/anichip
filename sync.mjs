@@ -56,7 +56,7 @@ export function merge(base, here, there) {
     ...b.filter((f) => !has(a, f) && !has(base.favorites, f)),
     ...a.filter((f) => has(b, f) || !has(base.favorites, f)),
   ]);
-  const client = here.malClient ?? there.malClient;
+  const client = settle(base.malClient, here.malClient, there.malClient, (a) => a) ?? here.malClient ?? there.malClient; // versions before 0.14 drop it
   return { shows, favorites: list, ...(client && { malClient: client }) };
 }
 
@@ -71,7 +71,7 @@ function apply(all) {
     progress[id] = { ...progress[id], ...rest, ...(malId && { malId }) };
   }
   persist();
-  if (all.malClient && !malClient()) useClient(all.malClient);
+  if (all.malClient && all.malClient !== malClient()) useClient(all.malClient);
   const old = new Map(favorites.map((f) => [keyOf(f), f]));
   favorites.splice(0, favorites.length, ...all.favorites.map((f) => old.get(keyOf(f)) ?? { ...f }));
   saveFavorites();

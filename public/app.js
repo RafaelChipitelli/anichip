@@ -1204,8 +1204,9 @@ async function renderMal() {
     }
     await wait(2000);
   }
-  function draw({ on, user, last, error, url }) {
-    showMal({ on, error });
+  function draw(state) {
+    const { on, user, last, error, url } = state;
+    showMal(state);
     const link = (props, text) => el("a", { target: "_blank", rel: "noopener", ...props }, text);
     const when = (at) => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const off = button("", "Sign out", async () => {
@@ -1619,6 +1620,8 @@ window.addEventListener("hashchange", () => {
 // brings the window to the front would hit a page being replaced and do nothing.
 window.addEventListener("focus", () => { if (ABOUT_HISTORY.test(location.hash)) catchUp(); });
 api("/api/sync").then(showSync, () => {});
+// The Client ID may arrive later, from another device.
+document.getElementById("settings").addEventListener("beforetoggle", () => api("/api/mal").then(showMal, () => {}));
 api("/api/mal").then(showMal, () => {});
 readHealth();
 setInterval(checkAgain, 60000);
