@@ -190,7 +190,7 @@ anichip also stands on the work of:
 | [Node.js](https://nodejs.org) | Runs the app on Windows |
 | [Microsoft WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) | The window on Windows |
 | [AniList](https://anilist.co) | The details of each show, the seasons, and what is popular or new |
-| [TheTVDB](https://thetvdb.com) and [ani.zip](https://api.ani.zip) | The pictures, and the title and date of each episode |
+| [TheTVDB](https://thetvdb.com) and ani.zip | The pictures, and the title and date of each episode |
 | [AniSkip](https://github.com/aniskip/aniskip-api) | When openings and endings start, from its community |
 | [Tabler Icons](https://tabler.io/icons) | Many of the icons |
 | [Inno Setup](https://jrsoftware.org/isinfo.php) | The installer |
