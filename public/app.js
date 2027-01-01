@@ -1099,6 +1099,58 @@ async function renderStatus() {
   await check();
 }
 
+// The same history on every device, through a private repository on GitHub: see sync.mjs.
+const SYNC_NAME = "anichip-history";
+const showSync = ({ on, error }) => {
+  document.querySelector('#settings a[href="#/sync"] small').textContent = !on ? "Off" : error ? "Needs attention" : "On";
+};
+async function renderSync() {
+  const here = location.hash;
+  const now = await api("/api/sync");
+  if (location.hash !== here) return;
+  draw(now);
+  function draw(state) {
+    showSync(state);
+    const status = el("p", { className: "status" });
+    const run = (b, options, done) => async (e) => {
+      e?.preventDefault();
+      b.disabled = true;
+      status.className = "status";
+      status.textContent = "Talking to GitHub...";
+      try {
+        draw(await api("/api/sync", options()));
+        notify(done);
+      } catch (err) {
+        status.className = "status error";
+        status.textContent = err.message;
+        b.disabled = false;
+      }
+    };
+    const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener", textContent: text });
+    const title = el("div", { className: "head" }, el("h1", { textContent: "Sync devices" }));
+    view.className = "";
+    if (state.on) {
+      const again = button("primary", "Sync now", (e) => run(again, () => ({ method: "POST" }), "Synced.")(e), "Sync now");
+      const off = button("", "Turn off", (e) => run(off, () => ({ method: "DELETE" }), "Sync is off on this device.")(e), "Turn off on this device");
+      if (state.error) Object.assign(status, { className: "status error", textContent: state.error });
+      else status.textContent = state.at ? `Last synced ${new Date(state.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.` : "";
+      return view.replaceChildren(title, el("section", { className: "panel sync" },
+        el("p", {}, "Your history and favorites are shared through ", link(`https://github.com/${state.repo}`, state.repo), "."), status, el("div", { className: "row" }, again, off)));
+    }
+    const key = el("input", { type: "password", placeholder: "Paste the key here", ariaLabel: "Key of GitHub", autocomplete: "off", spellcheck: false });
+    const go = el("button", { className: "primary", textContent: "Turn on" });
+    const form = el("form", {}, key, go);
+    form.addEventListener("submit", run(go, () => ({ method: "POST", body: key.value.trim() || " " }), "Sync is on."));
+    view.replaceChildren(title, el("section", { className: "panel sync" },
+      el("p", { textContent: "Watch on one device and go on from the same place on another. Your history and favorites are kept in a private repository of yours on GitHub, and nowhere else." }),
+      el("ol", {},
+        el("li", {}, "On GitHub, have a ", el("b", { textContent: "private" }), ` repository named `, el("b", { textContent: SYNC_NAME }), ". ", link(`https://github.com/new?name=${SYNC_NAME}&visibility=private`, "Create it")),
+        el("li", {}, link("https://github.com/settings/personal-access-tokens/new", "Make a key"), " that opens only that repository, with ", el("b", { textContent: "Contents: Read and write" }), "."),
+        el("li", {}, "Paste it here, and do the same on the other device.")),
+      form, status));
+  }
+}
+
 async function renderImport() {
   view.replaceChildren(el("h1", { textContent: "Import" }), el("p", { className: "status", textContent: "Reading MyAnimeList and ani-cli..." }));
   const here = location.hash;
@@ -1401,6 +1453,7 @@ function route(from) {
   if (parts[0] === "watch" && parts[1] && parts[2]) return renderWatch(parts[1], parts[2], from);
   if (parts[0] === "import") return renderImport().catch(fail);
   if (parts[0] === "stats") return renderStats().catch(fail);
+  if (parts[0] === "sync") return renderSync().catch(fail);
   if (parts[0] === "status") return renderStatus().catch(fail);
   return renderHome().catch(fail);
 }
@@ -1462,6 +1515,7 @@ window.addEventListener("focus", async () => {
   const now = await api("/api/library").catch(() => null);
   if (now && location.hash === here && watchedState(now.shows) !== drawnState) route();
 });
+api("/api/sync").then(showSync, () => {});
 readHealth();
 setInterval(checkAgain, 60000);
 api("/api/progress").then(shelve, () => {}); // for the stars and menus of the pages that do not ask for it

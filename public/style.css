@@ -374,6 +374,13 @@ video::cue {
 #services span small { font-weight: 400; }
 .status a { color: var(--text); }
 
+/* Sync devices */
+.sync p:first-child { margin: 4px 0 0; }
+.sync ol { margin: 12px 0 16px; padding-left: 22px; }
+.sync li { padding: 4px 0; color: var(--text-2); }
+.sync a { color: var(--text); }
+.sync input { flex: 1; min-width: 0; height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--fill-2); font-size: 16px; }
+
 /* Watch history */
 .numbers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 @media (max-width: 760px) { .numbers { grid-template-columns: 1fr 1fr; } }
