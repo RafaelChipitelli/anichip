@@ -57,7 +57,8 @@ jobs:
             grep -qE "$2" "$log"
           }
           try good 'runs 99\.0\.0, offered nothing' 40
-          try altered 'not signed by anichip' 40
+          try unsigned 'runs 99\.0\.0, offered nothing' 40
+          try altered 'did not download correctly' 40
           try pc 'Version 99\.1\.0 is out' 40
           try broken "runs $own, offered nothing" 70
           try broken "runs $own, offered nothing" 40 # it is not offered again

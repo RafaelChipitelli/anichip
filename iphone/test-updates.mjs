@@ -18,7 +18,9 @@ function make(name, version, content, shell = 1, signedAs = version) {
   writeFileSync(join(out, name, "update.json"), JSON.stringify({ version, web: { sha256, shell, signature } }));
 }
 make("good", "99.0.0", files);
-make("altered", "99.1.0", files, 1, "99.0.9");
+make("unsigned", "99.1.0", files, 1, "99.0.9");
+make("altered", "99.1.0", files);
+writeFileSync(join(out, "altered", "anichip-iphone.json"), JSON.stringify(broken));
 make("pc", "99.1.0", files, 1000);
 make("broken", "99.2.0", broken);
 console.log(publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("base64"));
