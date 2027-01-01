@@ -7,6 +7,7 @@ using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -23,6 +24,7 @@ class Window : Form {
   [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int process);
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int how);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
   const int WM_SIZE = 5, WM_WINDOWPOSCHANGED = 0x47, WM_NCCALCSIZE = 0x83, WM_NCLBUTTONDOWN = 0xA1, HTCAPTION = 2, HTTOP = 12;
 
@@ -58,13 +60,40 @@ class Window : Form {
       settings.IsStatusBarEnabled = false;
       settings.IsGeneralAutofillEnabled = false;
       web.CoreWebView2.WebMessageReceived += delegate(object s, CoreWebView2WebMessageReceivedEventArgs m) { Do(m.TryGetWebMessageAsString()); };
-      web.CoreWebView2.NavigationCompleted += delegate { TellSize(); };
+      web.CoreWebView2.NavigationCompleted += Arrived;
+      web.CoreWebView2.ProcessFailed += delegate(object s, CoreWebView2ProcessFailedEventArgs f) {
+        if (f.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) web.CoreWebView2.Reload();
+      };
       web.CoreWebView2.Navigate(address);
     } catch (Exception) { // no WebView2 on this computer: open.mjs uses the browser
-      var folder = Path.GetDirectoryName(Application.ExecutablePath);
-      Process.Start(new ProcessStartInfo(Path.Combine(folder, "node.exe"), "open.mjs --browser") { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true });
+      Launcher("--browser").Dispose();
       Close();
     }
+  }
+
+  static Process Launcher(string option) {
+    var folder = Path.GetDirectoryName(Application.ExecutablePath);
+    return Process.Start(new ProcessStartInfo(Path.Combine(folder, "node.exe"), "open.mjs " + option) { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true });
+  }
+
+  // When the page does not open, its buttons are not there either: the window gets a normal title
+  // bar, the server is started again and the page loads once more.
+  bool retried;
+  async void Arrived(object sender, CoreWebView2NavigationCompletedEventArgs e) {
+    if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return; // another one took its place
+    TitleBar(!e.IsSuccess);
+    web.Visible = e.IsSuccess || retried;
+    if (e.IsSuccess) TellSize();
+    if (e.IsSuccess || retried) { retried = false; return; }
+    retried = true;
+    try { await Task.Run(() => { using (var start = Launcher("--no-window")) start.WaitForExit(20000); }); } catch (Exception) { }
+    if (!IsDisposed) web.CoreWebView2.Reload();
+  }
+  bool titled;
+  void TitleBar(bool on) {
+    if (titled == on) return;
+    titled = on;
+    SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x37); // same place and size, new frame
   }
 
   void Do(string what) {
@@ -114,7 +143,7 @@ class Window : Form {
       SetForegroundWindow(Handle);
       return;
     }
-    if (m.Msg != WM_NCCALCSIZE || m.WParam == IntPtr.Zero) {
+    if (titled || m.Msg != WM_NCCALCSIZE || m.WParam == IntPtr.Zero) {
       bool outer = restoring; // these messages come one inside the other
       restoring = outer || m.Msg == WM_SIZE || m.Msg == WM_WINDOWPOSCHANGED;
       base.WndProc(ref m);
