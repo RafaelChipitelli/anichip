@@ -16,14 +16,24 @@ export { syncChanges } from "./sync.mjs";
 
 const shelf = (shows) => ({ mpv: true, canImport: false, shows, favorites });
 const here = (s) => ({ ...s, reason: s.reason?.replace("This computer", "This iPhone") ?? null });
+let opened = false; // the history was shown once
+const onHome = () => watchedState(progress) + JSON.stringify(favorites.map((f) => [f.malId, f.id, Boolean(f.meta)]));
 const ROUTES = {
   search: (q) => searchShows(q.q ?? "", "dub" in q),
   dubbed: (q) => dubbedShows(Number(q.page) || 1),
   episodes: (q) => episodes(q.id),
   progress: () => shelf(progress),
   library: async () => {
-    await syncFirst();
-    return shelf(await library());
+    const newest = syncFirst().then(library);
+    // The app opens with what it has, and the page is drawn again when the sites knew something else.
+    if (!opened && Object.keys(progress).length && Object.values(progress).every((s) => s.meta !== undefined)) {
+      opened = true;
+      const was = onHome();
+      newest.then(() => { if (onHome() !== was && ABOUT_HISTORY.test(location.hash) && !closePlayer) route(); });
+      return shelf(progress);
+    }
+    opened = true;
+    return shelf(await newest);
   },
   sync: async (_, method, __, key) => {
     if (method === "POST") await (key ? startSync(key) : sync());

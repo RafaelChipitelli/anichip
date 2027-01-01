@@ -89,13 +89,61 @@ function readCues(vtt) {
   });
 }
 
-// hls.js asks for the real addresses; this sends them through the app. Without the site of the player
-// as referer some pieces of the video are refused.
-function loaderFor({ referer, backup }, UA) {
+// What source() answered for the last episode asked for, or for the one most likely next, which is asked
+// for before the tap. Only for a moment, since the addresses may expire.
+const READY = 3 * 60 * 1000;
+let ready = null; // { key, at, file }, where file is a promise
+function sourceOf(epId, dub) {
+  const key = `${epId} ${dub}`;
+  if (ready?.key !== key || Date.now() - ready.at > READY) {
+    const mine = ready = { key, at: Date.now(), file: engine.then(({ source }) => source(epId, dub)) };
+    mine.file.catch(() => { if (ready === mine) ready = null; });
+  }
+  return ready.file;
+}
+// Gets an episode ready to play, up to the list of the pieces of its video when it has a single quality.
+async function prepare(epId, dub) {
+  try {
+    const file = await sourceOf(epId, dub);
+    const lists = (file.playlist ?? "").split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
+    if (lists.length !== 1 || file.pieces) return;
+    const url = new URL(lists[0], file.master).href;
+    const res = await fetch(url, { headers: headersFor(file, (await engine).UA) });
+    const text = await res.text();
+    if (res.ok && text.startsWith("#EXTM3U")) file.pieces = { url, text };
+  } catch (err) {
+    tell("log", `prepare: ${err}`); // the tap asks again
+  }
+}
+// The same for the episode that a button to go on with a show opens.
+async function prepareNext(id, ep) {
+  const known = episodeCache[id];
+  const list = known ?? (await getEpisodes(id).catch(() => []));
+  // Asked for before anyone wanted it, so it must not be what a tap finds days later.
+  if (!known) setTimeout(() => { if (episodeCache[id] === list) delete episodeCache[id]; }, READY);
+  const entry = list.find((e) => Number(e.ep) === ep);
+  if (entry && !closePlayer) prepare(entry.epId, wantsDub(id));
+}
+
+// Without the site of the player as referer some pieces of the video are refused.
+const headersFor = ({ referer, backup }, UA) => ({ "User-Agent": UA, ...(referer && { Referer: referer }), ...(backup && { Origin: new URL(referer).origin }) });
+// hls.js asks for the real addresses; this sends them through the app, except for what is already here.
+function loaderFor(file, UA) {
   return class extends Hls.DefaultConfig.loader {
     load(context, config, callbacks) {
       const real = context.url;
-      context.url = via(real, { headers: { "User-Agent": UA, ...(referer && { Referer: referer }), ...(backup && { Origin: new URL(referer).origin }) } });
+      const text = real === file.master ? file.playlist : real === file.pieces?.url ? file.pieces.text : null;
+      if (text) {
+        Promise.resolve().then(() => {
+          const { stats } = this;
+          if (!stats) return; // closed meanwhile
+          stats.loading.start = stats.loading.first = stats.loading.end = performance.now();
+          stats.loaded = stats.total = text.length;
+          callbacks.onSuccess({ url: real, data: text }, stats, context, null);
+        });
+        return;
+      }
+      context.url = via(real, { headers: headersFor(file, UA) });
       super.load(context, config, {
         ...callbacks,
         onSuccess: (response, stats, ctx, details) => {
@@ -110,7 +158,7 @@ function loaderFor({ referer, backup }, UA) {
 let closePlayer = null;
 async function openPlayer(id, title, first, restart) {
   closePlayer?.();
-  const { UA, explain, missingTimes, pick: choose, save, source, startOf, subtitleText } = await engine;
+  const { UA, explain, missingTimes, pick: choose, save, startOf, subtitleText } = await engine;
   const dubWanted = wantsDub(id);
   let wanted = subsBox.value; // the language to open episodes with; another one picked here stays until it closes
   let chose = false; // subtitles picked here, which stay as they are for the next episodes
@@ -124,6 +172,7 @@ async function openPlayer(id, title, first, restart) {
   let stream = null;
   let turn = 0; // only the last episode asked for goes on loading
   let retries = 0;
+  let early = false; // the address was asked for before the tap, and nothing of it played yet
 
   const video = el("video", { playsInline: true, autoplay: true });
   const lines = el("div", { className: "lines" });
@@ -227,6 +276,7 @@ async function openPlayer(id, title, first, restart) {
   };
   const fail = (text) => {
     failed = true;
+    ready = null;
     say(text, button("", "Try again", () => load(episode, video.currentTime || undefined), "Try again"));
     wake();
   };
@@ -277,6 +327,7 @@ async function openPlayer(id, title, first, restart) {
         "Skip ending": () => { video.currentTime = times.ed[1]; },
         "Next episode": () => load(next),
       };
+      if (wantedActions.includes("Next episode")) prepare(next.epId, dubWanted);
       actions.replaceChildren(...wantedActions.map((text) => button(text === "Next episode" ? "primary" : "", text, run[text], text)));
     }
   }
@@ -351,7 +402,9 @@ async function openPlayer(id, title, first, restart) {
     say("Loading...");
     wake();
     try {
-      const found = entry.test ?? (await source(entry.epId, dubWanted));
+      const asked = entry.test ?? sourceOf(entry.epId, dubWanted);
+      early = !entry.test && Date.now() - ready.at > 5000;
+      const found = await asked;
       if (mine !== turn) return;
       file = found;
       const silent = file.dub && wanted === "English" && !chose; // English subtitles are off over English voices
@@ -386,7 +439,12 @@ async function openPlayer(id, title, first, restart) {
     const mine = stream;
     stream.on(Hls.Events.ERROR, (_, data) => {
       tell("log", `hls: ${data.type} ${data.details} ${data.response?.code ?? ""} ${data.error?.message ?? ""}`);
-      if (!data.fatal || mine !== stream) return;
+      if (mine !== stream) return;
+      if (early && data.type === Hls.ErrorTypes.NETWORK_ERROR && data.details !== "aborted") { // it may have expired meanwhile
+        ready = null;
+        return load(episode, start);
+      }
+      if (!data.fatal) return;
       if (retries++ < 2) {
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR) return mine.recoverMediaError();
         if (!/manifest/i.test(data.details)) return setTimeout(() => mine === stream && mine.startLoad(video.currentTime || start || -1), 1500);
@@ -403,7 +461,7 @@ async function openPlayer(id, title, first, restart) {
     video.play().catch(() => {}); // refused without a tap: the button is there
   }
   const loading = (on) => { if (!failed) say(on ? "Loading..." : ""); };
-  video.addEventListener("playing", () => { retries = 0; loading(false); if (!quiet()) wake(); tell("awake", true); });
+  video.addEventListener("playing", () => { retries = 0; early = false; loading(false); if (!quiet()) wake(); tell("awake", true); });
   video.addEventListener("waiting", () => { if (stream && !video.ended) loading(true); });
   video.addEventListener("seeked", () => { if (video.readyState > 2) loading(false); });
   video.addEventListener("canplay", () => loading(false));

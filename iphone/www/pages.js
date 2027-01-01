@@ -4,6 +4,7 @@
 // characters are: the part with the most skin with lines in it (faces), then the most detail.
 const WINDOW = 0.6; // the part of a 16:9 picture that fits, see .art in phone.css
 const places = new Map(); // address -> a promise of object-position
+const known = JSON.parse(localStorage.getItem("places") ?? "{}"); // the ones found before, or the banner waits for them each time
 async function placeOf(url) {
   const small = url.replace(/(artworks\.thetvdb\.com.*)(\.\w+)$/, "$1_t$2");
   let res = await fetch(small);
@@ -40,7 +41,13 @@ async function placeOf(url) {
   return `${((100 * at) / (w - n)).toFixed(1)}%`;
 }
 const placed = (url) => {
-  if (!places.has(url)) places.set(url, placeOf(url).catch((err) => { tell("log", `place: ${err}`); return "50%"; }));
+  if (known[url]) return known[url];
+  if (!places.has(url)) places.set(url, placeOf(url).then((x) => {
+    known[url] = x;
+    for (const old of Object.keys(known).slice(0, -300)) delete known[old];
+    remember("places", known);
+    return x;
+  }).catch((err) => { tell("log", `place: ${err}`); return "50%"; }));
   return places.get(url);
 };
 async function place(img) {
@@ -107,6 +114,9 @@ new MutationObserver((changes) => {
       if (node.nodeType !== 1) continue;
       for (const img of node.matches(".hero .art") ? [node] : node.querySelectorAll(".hero .art")) place(img);
       for (const grid of node.querySelectorAll(".episodes")) cut(grid);
+      // The episode of the first button to go on with a show is the one most likely next.
+      const go = node.matches("#view > .hero, #view > .stage") && [...node.querySelectorAll(".primary")].find((b) => b.opens);
+      if (go) setTimeout(() => { if (go.isConnected && !closePlayer) prepareNext(...go.opens); }, 500);
       if (node.matches("#view > .hero")) {
         const bar = node.querySelector(":scope > .bar");
         if (bar) node.querySelector(".sites")?.before(bar); // right under the button that goes on from there
@@ -119,11 +129,12 @@ new MutationObserver((changes) => {
 }).observe(view, { childList: true, subtree: true });
 drawStar();
 
-// A movie has no episodes.
+// A movie has no episodes. `opens` is for the observer above.
 const playButtonOnly = playButton;
 playButton = (id, show, next) => {
   const b = playButtonOnly(id, show, next);
   for (const text of b.childNodes) if (show.meta?.movie && text.nodeType === 3) text.data = text.data.replace(/episode \d+/, "movie");
+  b.opens = [id, next.ep];
   return b;
 };
 
