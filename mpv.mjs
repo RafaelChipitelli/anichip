@@ -16,11 +16,12 @@ const SAVE_EVERY = 5000;
 // library.mjs adds malId and meta (cover, episode count and so on).
 export const progress = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
 
-export function persist() {
+export function write(file, data) {
   // Write aside and rename, so a crash cannot leave half a file.
-  writeFileSync(`${FILE}.new`, JSON.stringify(progress, null, 2));
-  renameSync(`${FILE}.new`, FILE);
+  writeFileSync(`${file}.new`, JSON.stringify(data, null, 2));
+  renameSync(`${file}.new`, file);
 }
+export const persist = () => write(FILE, progress);
 
 function save(id, title, ep, time, duration) {
   const show = (progress[id] ??= { eps: {} });
@@ -118,6 +119,7 @@ async function missingTimes(id, ep, times) {
   const found = results.map((r) => [r.skipType, [r.interval.startTime, r.interval.endTime, r.episodeLength]]);
   return { ...Object.fromEntries(found), ...Object.fromEntries(Object.entries(times).filter(([, t]) => t)) };
 }
+export const isPlaying = (id) => current?.id === id;
 const startOf = (id, ep) => {
   const saved = progress[id]?.eps[ep];
   return saved && !saved.done ? saved.time : 0;
@@ -126,15 +128,15 @@ const startOf = (id, ep) => {
 const mediaTitle = (title, ep) => `${title} Episode ${ep}`;
 
 // `name` is the title to show on screen, when it is not the one in `title`, and `dub` asks for the
-// English dub. Resolves once the video is on screen, with the second it started from, the subtitle
+// English dub. `restart` plays from the start an episode that was left in the middle. Resolves once the video is on screen, with the second it started from, the subtitle
 // language and if it is dubbed.
-export async function play(id, title, ep, epId, { wanted, name = title, dub: wantDub = false }) {
+export async function play(id, title, ep, epId, { wanted, name = title, dub: wantDub = false, restart = false }) {
   const first = await prepare(epId, wanted, wantDub);
   const { video, audio, files, referer, times, lang, dub } = first;
   // One player at a time. Waiting for the old one also gets its position saved.
   await stop();
 
-  const start = startOf(id, ep);
+  const start = restart ? 0 : startOf(id, ep);
   const path = `\\\\.\\pipe\\anichip-${process.pid}-${++count}`;
   const child = spawn(MPV, [
     `--input-ipc-server=${path}`,
@@ -162,7 +164,7 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
     store();
     return err;
   });
-  const me = (current = { quit: () => child.kill(), closed });
+  const me = (current = { id, quit: () => child.kill(), closed });
   closed.then(() => { if (current === me) current = null; });
 
   const failed = closed.then((err) => {

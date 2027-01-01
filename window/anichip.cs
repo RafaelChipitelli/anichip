@@ -60,6 +60,10 @@ class Window : Form {
       settings.IsStatusBarEnabled = false;
       settings.IsGeneralAutofillEnabled = false;
       web.CoreWebView2.WebMessageReceived += delegate(object s, CoreWebView2WebMessageReceivedEventArgs m) { Do(m.TryGetWebMessageAsString()); };
+      // For Paste in the page's own menu. Nothing but the app's page opens here.
+      web.CoreWebView2.PermissionRequested += delegate(object s, CoreWebView2PermissionRequestedEventArgs p) {
+        if (p.PermissionKind == CoreWebView2PermissionKind.ClipboardRead && p.Uri.StartsWith(address)) p.State = CoreWebView2PermissionState.Allow;
+      };
       web.CoreWebView2.NavigationCompleted += Arrived;
       web.CoreWebView2.ProcessFailed += delegate(object s, CoreWebView2ProcessFailedEventArgs f) {
         if (f.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) web.CoreWebView2.Reload();

@@ -110,6 +110,8 @@ terminal), and Safari in HTTPS-Only mode refuses it.
   the provider by title and confirms it by MyAnimeList id; when that fails, the page links to the
   search. Marking an episode as watched marks the ones before it too, and unmarking it also
   unmarks the ones after it.
+- The page has its own right-click menu (`showMenu` in `public/app.js`), and favorites are saved in
+  `.data/favorites.json`. A show removed from the history can be put back until the server stops.
 - A show's page gets the picture, title and date of each episode from ani.zip, and "More like this" from
   AniList's recommendations (or, before a show is out, the popular ones of its genres).
 - The top of the home takes turns between the last two shows being watched, some that AniList users

@@ -10,7 +10,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { extname, join } from "node:path";
-import { allTags, backdrops, browse, canImport, extras, importOptions, importShows, latest, library, mark, recommended, searchShows, show, warm } from "./library.mjs";
+import { allTags, backdrops, browse, canImport, extras, favorite, favorites, forget, importOptions, importShows, latest, library, mark, recommended, restore, searchShows, show, warm } from "./library.mjs";
 import { play, progress } from "./mpv.mjs";
 import { DATA, ROOT } from "./paths.mjs";
 import { pick } from "./subtitles.mjs";
@@ -177,7 +177,7 @@ async function handle(req, res) {
     });
   }
 
-  if (path === "/api/progress") return json(res, { mpv: isThisComputer(req), shows: progress });
+  if (path === "/api/progress") return json(res, { mpv: isThisComputer(req), shows: progress, favorites });
   if (path === "/api/extras") return json(res, await extras(Number(url.searchParams.get("malId"))));
   if (path === "/api/recommended") return json(res, isThisComputer(req) ? await recommended() : []);
   if (path === "/api/backdrops") return json(res, await backdrops(Number(url.searchParams.get("malId"))));
@@ -199,7 +199,16 @@ async function handle(req, res) {
     await mark({ id, title, ep, done: done === "true" });
     return json(res, {});
   }
-  if (path === "/api/library") return json(res, { mpv: isThisComputer(req), canImport: canImport(), shows: isThisComputer(req) ? await library() : {} });
+  if (["/api/forget", "/api/restore"].includes(path) && req.method === "POST" && isThisComputer(req)) {
+    (path === "/api/forget" ? forget : restore)(url.searchParams.get("id"));
+    return json(res, {});
+  }
+  if (path === "/api/favorite" && req.method === "POST" && isThisComputer(req)) {
+    const { id, malId, title, on } = Object.fromEntries(url.searchParams);
+    await favorite({ id, malId: Number(malId) || null, title, on: on === "true" });
+    return json(res, favorites);
+  }
+  if (path === "/api/library") return json(res, { mpv: isThisComputer(req), canImport: canImport(), shows: isThisComputer(req) ? await library() : {}, favorites });
   if (path === "/api/import" && isThisComputer(req)) {
     if (req.method !== "POST") return json(res, await importOptions());
     let body = "";
@@ -212,8 +221,8 @@ async function handle(req, res) {
   }
   if (path === "/api/play" && req.method === "POST") {
     if (!isThisComputer(req)) return send(res, 403, "mpv only opens from the computer itself.");
-    const { id, title, ep, epId, lang, name, dub } = Object.fromEntries(url.searchParams);
-    return json(res, await play(id, title, ep, epId, { wanted: lang, name, dub: dub !== undefined }));
+    const { id, title, ep, epId, lang, name, dub, restart } = Object.fromEntries(url.searchParams);
+    return json(res, await play(id, title, ep, epId, { wanted: lang, name, dub: dub !== undefined, restart: restart !== undefined }));
   }
 
   const file = STATIC[path];

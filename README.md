@@ -33,6 +33,7 @@ It works on Windows 10 and 11 (64-bit) and updates itself when you click **Updat
 - **English dubs**, with a page of every show that has one.
 - **What is new**: the latest episodes, what is popular, and each season with its dates.
 - **Search** by any name, or browse by year and tag, from 1940 to what is only announced.
+- **Favorites**, in a row of their own on the home screen.
 - **Your history stays on your computer.**
 
 ![Episodes of a show, with the choice between the original audio and the English dub](images/episodes.jpg)
@@ -83,6 +84,18 @@ To find only dubbed shows, open **Dubbed**, or choose **English dub** in the res
 <summary><b>Mark episodes as watched</b></summary>
 
 An episode counts as watched once you have seen 80% of it. To mark one by hand, click the circle on its picture. The episodes before it are marked too.
+
+</details>
+
+<details>
+<summary><b>Favorites, and removing a show from your history</b></summary>
+
+Click a show with the right button, in any list:
+
+- **Add to favorites** puts a star on its cover and keeps it on the home screen, below Continue watching.
+- **Remove from history** takes it off Continue watching and forgets its episodes. **Undo** shows for a few seconds. A favorite stays a favorite.
+
+On an episode, the right button also offers **Play from the start** when you stopped in the middle.
 
 </details>
 

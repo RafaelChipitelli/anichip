@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { REFRESH, keep, put } from "./cache.mjs";
-import { persist, progress } from "./mpv.mjs";
+import { isPlaying, persist, progress, write } from "./mpv.mjs";
 import { DATA } from "./paths.mjs";
 import { dubbed, episodes, malId, search } from "./provider.mjs";
 
@@ -328,6 +328,47 @@ export async function mark({ id, title, ep, done }) {
   persist();
 }
 
+// Takes a show out of the history. The last ones can be put back, until the server stops.
+const forgotten = {};
+export function forget(id) {
+  if (isPlaying(id)) throw new Error("This show is playing. Close the video first.");
+  if (!progress[id]) return;
+  forgotten[id] = progress[id];
+  delete progress[id];
+  persist();
+}
+export function restore(id) {
+  if (progress[id] || !forgotten[id]) return;
+  progress[id] = forgotten[id];
+  persist();
+}
+
+// The favorites, the last added on top: [{ malId, id, title, meta }]. A cover knows its show by the MAL
+// id or by the provider's, so both are kept when there are both.
+const FAVORITES = join(DATA, "favorites.json");
+export const favorites = existsSync(FAVORITES) ? JSON.parse(readFileSync(FAVORITES, "utf8")) : [];
+export async function favorite({ id = null, malId: mal = null, title, on }) {
+  const find = () => favorites.findIndex((f) => (mal && f.malId === mal) || (id && f.id === id));
+  if (on) {
+    mal ??= progress[id]?.malId ?? (await malId(id));
+    const meta = mal ? await keep(mal, async () => (await details([mal])).get(mal) ?? null) : null;
+    if (find() >= 0) return;
+    id ??= Object.entries(progress).find(([, s]) => s.malId === mal)?.[0] ?? null;
+    const added = { malId: mal, id, title: meta?.title ?? title, meta };
+    favorites.unshift(added);
+    if (!id && meta && meta.out !== 0) { // takes some searches, so nobody waits for it
+      findOnProvider(mal, meta).then((found) => {
+        if (!found) return;
+        added.id = found.id;
+        write(FAVORITES, favorites);
+      }).catch((err) => console.error(`favorite ${mal}: ${err.message}`));
+    }
+  } else if (find() >= 0) {
+    favorites.splice(find(), 1);
+  }
+  write(FAVORITES, favorites);
+}
+
 // The saved shows with fresh details. When AniList is down the last known ones are used.
 let refreshedAt = 0;
 export async function library() {
@@ -336,13 +377,15 @@ export async function library() {
   await Promise.all(missing.map(async ([id, s]) => {
     try { s.malId = await malId(id); } catch (err) { console.error(`${id}: ${err.message}`); }
   }));
-  const ids = shows.map(([, s]) => s.malId).filter(Boolean);
+  const ids = [...new Set([...shows.map(([, s]) => s.malId), ...favorites.map((f) => f.malId)])].filter(Boolean);
   if (ids.length && (missing.length || Date.now() - refreshedAt > REFRESH)) {
     try {
       const found = await details(ids);
       for (const [, s] of shows) s.meta = found.get(s.malId) ?? s.meta;
+      for (const f of favorites) f.meta = found.get(f.malId) ?? f.meta;
       refreshedAt = Date.now();
       persist();
+      if (favorites.length) write(FAVORITES, favorites);
     } catch (err) {
       console.error(err.message);
     }

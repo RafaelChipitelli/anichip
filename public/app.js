@@ -76,7 +76,14 @@ const ICONS = {
   list: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M10 9.2v5.6l4.6-2.8z"/>',
   spark: '<path d="M12 3.5l2.1 6.4 6.4 2.1-6.4 2.1L12 20.5l-2.1-6.4L3.5 12l6.4-2.1z"/>',
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.4"/>',
+  star: '<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>',
   check: '<path d="M5.5 12.5l4.2 4.2 8.8-9.4"/>',
+  // "trash", "rotate", "cut", "copy" and "clipboard" of Tabler Icons (MIT)
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/>',
+  restart: '<path d="M19.95 11a8 8 0 1 0 -.5 4m.5 5v-5h-5"/>',
+  cut: '<circle cx="7" cy="17" r="3"/><circle cx="17" cy="17" r="3"/><path d="M9.15 14.85L18 4M6 4l8.85 10.85"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8v-2a2 2 0 0 0 -2 -2h-8a2 2 0 0 0 -2 2v8a2 2 0 0 0 2 2h2"/>',
+  paste: '<path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"/><rect x="9" y="3" width="6" height="4" rx="2"/>',
   left: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
   // "settings" of Tabler Icons (MIT)
   gear: '<path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065z"/><circle cx="12" cy="12" r="3"/>',
@@ -95,7 +102,7 @@ const score = (n) => el("span", { className: `score${n >= 75 ? " good" : n < 60 
 
 function poster(href, title, image, note, rank) {
   const place = rank && (["1st", "2nd", "3rd"][rank - 1] ?? String(rank));
-  return el("a", { className: "poster", href },
+  return el("a", { className: `poster${isFavorite(showOf({ hash: href })) ? " fav" : ""}`, href },
     image ? el("img", { src: image, alt: "", loading: "lazy" }) : el("div", { className: "nocover", textContent: title }),
     ...(rank ? [el("span", { className: `rank r${rank}`, textContent: place })] : []),
     el("h3", { textContent: title }), el("small", { textContent: note }));
@@ -114,9 +121,9 @@ const seasonPoster = (show, rank) => poster(...seasonCard(show), rank);
 
 // Shows side by side in one line, moved by the arrows, by dragging with the mouse, or by touch.
 const rowPlaces = new Map(); // where each row was left, by page, for Back and for redraws
-function posterRow(shows) {
+function posterRow(shows, card = seasonPoster) {
   const here = location.hash;
-  const row = el("div", { className: "row-posters" }, ...shows.map((s) => seasonPoster(s)));
+  const row = el("div", { className: "row-posters" }, ...shows.map((s) => card(s)));
   let goal = null; // where the arrows are heading, so quick clicks add up
   const move = (way) => {
     const step = row.children[1] ? row.children[1].offsetLeft - row.children[0].offsetLeft : row.clientWidth;
@@ -504,11 +511,11 @@ document.getElementById("settings").addEventListener("beforetoggle", (e) => {
 
 const toast = document.getElementById("toast");
 let toastTimer;
-function notify(text, stay) {
-  toast.textContent = text;
+function notify(text, stay, undo) {
+  toast.replaceChildren(text, ...(undo ? [button("undo", "Undo", () => { toast.hidden = true; undo(); }, "Undo")] : []));
   toast.hidden = false;
   clearTimeout(toastTimer);
-  if (!stay) toastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
+  if (!stay) toastTimer = setTimeout(() => { toast.hidden = true; }, undo ? 9000 : 5000);
 }
 
 // The subtitle language, one choice for every show, kept on each device.
@@ -540,10 +547,10 @@ function setAudio(id, dub) {
 const noDub = (ep) => `Episode ${ep} has no English dub yet, so it is in the original audio.`;
 
 // Opens an episode in mpv on the computer.
-async function playInMpv(id, title, { ep, epId }) {
+async function playInMpv(id, title, { ep, epId }, restart = false) {
   notify(`Opening episode ${ep}...`, true);
   try {
-    const asked = { id, title, ep, epId, lang: subsBox.value, name: pickName(title, originals[id]), ...(wantsDub(id) && { dub: 1 }) };
+    const asked = { id, title, ep, epId, lang: subsBox.value, name: pickName(title, originals[id]), ...(wantsDub(id) && { dub: 1 }), ...(restart && { restart: 1 }) };
     const { start, lang, dub } = await api(`/api/play?${new URLSearchParams(asked)}`, { method: "POST" });
     notify((asked.dub && !dub ? noDub(ep) : null) ?? missingSubtitles(lang) ?? `Playing episode ${ep} in mpv${start ? ` from ${clock(start)}` : ""}.`);
   } catch (err) {
@@ -706,7 +713,7 @@ function newSlide({ malId, meta }, reason) {
   const show = { malId, meta, title: meta.title, eps: {} };
   const facts = [reason, meta.total && !meta.movie ? countEpisodes(meta.total) : ""].filter(Boolean).join(" · ");
   const open = button("primary", `See ${nameOf(show)}`, () => { location.hash = `#/show/${malId}`; }, icon("play"), meta.movie ? "See movie" : "See episodes");
-  return { show, node: hero({ ...show, noArt: true }, facts, null, open) };
+  return { show, node: about(hero({ ...show, noArt: true }, facts, null, open), { malId }) };
 }
 const sameShow = (a, b) => a.malId === b.malId || a.title.startsWith(b.title) || b.title.startsWith(a.title); // or a season of it
 // What everybody is watching these days, without the shows in `known` ([{ malId, title }]).
@@ -741,13 +748,14 @@ function showCard([id, show, next]) {
   const { meta } = show;
   const art = meta?.banner ? [el("img", { className: "art", src: meta.banner, alt: "", loading: "lazy" })] : [];
   const name = el("h3", {}, el("a", { href, textContent: nameOf(show) }));
+  const star = isFavorite({ id, malId: show.malId }) ? " fav" : "";
   if (!next) {
-    return tinted(el("article", {}, ...art, el("a", { className: "pic", href, ariaLabel: nameOf(show) }, cover(show)),
+    return tinted(el("article", { className: star, show: { id } }, ...art, el("a", { className: "pic", href, ariaLabel: nameOf(show) }, cover(show)),
       el("div", {}, name, el("small", { textContent: `Up to date. Episode ${meta.next.episode}:` }), el("strong", { textContent: airsText(meta.next) }))), meta);
   }
   const verb = `${next.time ? "Continue" : "Watch"} ${nameOf(show)}`;
   // The play button covers the whole card (see .go in style.css), except the link to the episodes.
-  return tinted(el("article", { className: "ready" }, ...art,
+  return tinted(el("article", { className: `ready${star}`, show: { id } }, ...art,
     el("div", { className: "pic" }, cover(show)),
     el("div", {}, el("h3", { textContent: nameOf(show) }), el("strong", { textContent: episodeOf(next, meta) }),
       el("small", {}, next.time ? `Stopped at ${clock(next.time)}` : "Ready to watch", " · ", el("a", { href, textContent: "All episodes" })),
@@ -755,17 +763,151 @@ function showCard([id, show, next]) {
     button("go", verb, () => continueShow(id, show), icon("play"))), meta);
 }
 
+// The history and the favorites, as the server last sent them.
+let shelf = { mpv: false, shows: {}, favorites: [] };
+function shelve({ mpv, shows, favorites }) {
+  shelf = { mpv, shows, favorites };
+  document.querySelectorAll(".poster[href], .cards article").forEach((n) => n.classList.toggle("fav", isFavorite(showOf(n))));
+}
+// The show something on screen is about: { id, malId, title, mine }, where mine is its history.
+// A cover tells it by where its link goes, the rest has it in `show`.
+const about = (node, show) => Object.assign(node, { show });
+function showOf(node) {
+  const [, kind, key] = node.hash?.match(/^#\/(show|anime)\/([^/]+)/) ?? [];
+  const show = node.show ?? (kind === "show" ? { malId: Number(key) } : { id: key && decodeURIComponent(key) });
+  const [id, mine] = Object.entries(shelf.shows).find(([i, s]) => i === show.id || (show.malId && s.malId === show.malId)) ?? [show.id];
+  return { title: mine?.title ?? titles[id], ...show, id, malId: show.malId ?? mine?.malId, mine };
+}
+function isFavorite({ id, malId }) {
+  return shelf.favorites.some((f) => (malId && f.malId === malId) || (id && f.id === id));
+}
+
+// Changes something and shows how things are after it.
+async function change(path, params) {
+  try {
+    await api(`${path}?${new URLSearchParams(params)}`, { method: "POST" });
+    if (/^(#\/?$|$|#\/(anime|show)\/)/.test(location.hash)) await route();
+    else shelve(await api("/api/progress"));
+    return true;
+  } catch (err) {
+    notify(err.message);
+    return false;
+  }
+}
+const markEpisode = (id, title, ep, done) => change("/api/mark", { id, title, ep, done });
+async function forgetShow(id, show) {
+  if (await change("/api/forget", { id })) notify(`${nameOf(show)} is out of your history.`, false, () => change("/api/restore", { id }));
+}
+async function setFavorite({ id, malId, title }, on) {
+  const asked = { on, ...(id && { id }), ...(malId && { malId }), ...(title && { title }) };
+  try {
+    const favorites = await api(`/api/favorite?${new URLSearchParams(asked)}`, { method: "POST" });
+    shelve({ ...shelf, favorites });
+    drawFavorites();
+    notify(on ? "Added to favorites." : "Removed from favorites.");
+  } catch (err) {
+    notify(err.message);
+  }
+}
+// The row of favorites on the home, when it is there.
+function drawFavorites() {
+  const box = document.getElementById("favorites");
+  if (!box) return;
+  box.hidden = !shelf.favorites.length;
+  const card = (f) => (f.meta ? seasonPoster(f) : poster(`#/anime/${f.id}`, nameOf(f), null, ""));
+  box.replaceChildren(...(box.hidden ? [] : [el("div", { className: "head" }, heading("star", "Favorites", shelf.favorites.length)), posterRow(shelf.favorites, card)]));
+}
+
+// The menu of the right button. Items are [icon, text, what it does], null for a line between them,
+// and an item that does nothing is there but cannot be chosen.
+const menu = el("div", { id: "menu", popover: "auto", role: "menu" });
+document.body.append(menu);
+function showMenu(items) {
+  const show = showOf(items);
+  const { id, mine } = show;
+  const next = mine && upNext(mine);
+  const href = id ? `#/anime/${id}` : `#/show/${show.malId}`;
+  const go = (hash) => () => { location.hash = hash; };
+  const star = isFavorite(show);
+  const here = opened?.hash === location.hash && items.matches(".hero");
+  return [
+    ...(next ? [["play", `${next.time ? "Continue" : "Watch"} episode ${next.ep}`, () => continueShow(id, mine)]] : []),
+    ...(here ? [] : mine ? [["list", "All episodes", go(href)]] : [["play", "Open", go(items.hash ?? href)]]),
+    ...(next ? [["check", `Mark episode ${next.ep} as watched`, () => markEpisode(id, mine.title, next.ep, true)]] : []),
+    ["star", star ? "Remove from favorites" : "Add to favorites", () => setFavorite(show, !star)],
+    ...(mine ? [null, ["trash", "Remove from history", () => forgetShow(id, mine)]] : []),
+  ];
+}
+function textMenu(input) {
+  const some = input.selectionStart !== input.selectionEnd;
+  const run = (command, text) => { input.focus(); document.execCommand(command, false, text); };
+  return [
+    ["cut", "Cut", some && (() => run("cut"))],
+    ["copy", "Copy", some && (() => run("copy"))],
+    ["paste", "Paste", () => navigator.clipboard.readText().then((text) => text && run("insertText", text), () => notify("Press Ctrl+V to paste."))],
+  ];
+}
+document.addEventListener("contextmenu", (e) => {
+  if (!shelf.mpv) return; // the phone keeps its own
+  e.preventDefault();
+  if (menu.contains(e.target)) return;
+  const input = e.target.closest('input:not([type="checkbox"], [type="number"])');
+  const on = e.target.closest('.tile, .cards article, .hero, a[href^="#/show/"], a[href^="#/anime/"]');
+  const items = input ? textMenu(input) : on?.matches(".tile") ? on.menu : on && showMenu(on);
+  menu.hidePopover();
+  if (!items) return;
+  menu.replaceChildren(...items.map((item) => {
+    if (!item) return el("hr");
+    const [name, text, run] = item;
+    const b = button(name, text, () => { menu.hidePopover(); run(); }, icon(name), text);
+    return Object.assign(b, { role: "menuitem", disabled: !run });
+  }));
+  menu.showPopover();
+  // At the mouse, or under what has the focus when it was the keyboard, and always whole on screen.
+  const box = e.target.getBoundingClientRect();
+  const [x, y] = e.button === 2 ? [e.clientX, e.clientY] : [box.left + 12, box.top + Math.min(box.height, 40)];
+  menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.top = `${y + menu.offsetHeight + 8 > innerHeight ? Math.max(8, y - menu.offsetHeight) : y}px`;
+  menu.tabIndex = -1;
+  menu.focus();
+});
+menu.addEventListener("keydown", (e) => {
+  const way = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (e.key === "Tab") menu.hidePopover();
+  if (!way) return;
+  e.preventDefault();
+  const all = [...menu.querySelectorAll("button:not(:disabled)")];
+  const at = all.indexOf(document.activeElement);
+  all[at < 0 ? (way > 0 ? 0 : all.length - 1) : (at + way + all.length) % all.length].focus();
+});
+// A click outside only closes the menu: it must not play what is under it.
+let closing = false;
+document.addEventListener("pointerdown", (e) => {
+  closing = menu.matches(":popover-open") && !menu.contains(e.target) && e.button === 0;
+  if (closing) menu.hidePopover();
+}, true);
+document.addEventListener("click", (e) => {
+  if (!closing) return;
+  closing = false;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+for (const gone of ["scroll", "resize", "blur", "hashchange"]) window.addEventListener(gone, () => menu.hidePopover());
+
 // What the page on screen was drawn from, to tell when it is out of date.
 let drawnState = null;
 const watchedState = (shows) => JSON.stringify(Object.entries(shows).map(([id, s]) => [id, s.last, s.eps, s.meta?.next?.episode]));
 
 async function renderHome() {
   const here = location.hash;
-  const { mpv, canImport, shows } = await api("/api/library");
+  const library = await api("/api/library");
   if (location.hash !== here) return;
+  const { mpv, canImport, shows } = library;
+  shelve(library);
   drawnState = watchedState(shows);
   view.className = "full";
-  const recent = el("section", { className: "panel", hidden: true });
+  // The one on screen stays while the page is drawn again, or the page would get shorter and jump.
+  const recent = document.getElementById("recent") ?? el("section", { id: "recent", className: "panel", hidden: true });
   if (mpv) {
     // Everything not finished, the last watched on top. Below it come the shows with an episode
     // to play, then the ones up to date, the soonest to air first.
@@ -778,7 +920,7 @@ async function renderHome() {
     // list too, to be found without waiting for their turn.
     const slides = watching.slice(0, 2).map(([id, show, next]) => {
       const line = next ? `${episodeOf(next, show.meta)}, ${progressText(next)}` : `Up to date. Episode ${show.meta.next.episode}: ${airsText(show.meta.next)}`;
-      return { show, node: hero({ ...show, noArt: true }, line, next, ...(next ? [playButton(id, show, next)] : []), el("a", { href: `#/anime/${id}`, textContent: "All episodes", className: "button" })) };
+      return { show, node: about(hero({ ...show, noArt: true }, line, next, ...(next ? [playButton(id, show, next)] : []), el("a", { href: `#/anime/${id}`, textContent: "All episodes", className: "button" })), { id }) };
     });
     const rest = [...watching];
     rest.sort((a, b) => airsAt(a) - airsAt(b));
@@ -794,9 +936,11 @@ async function renderHome() {
       top.push(el("section", { className: "panel" }, el("div", { className: "head" }, heading("clock", "Continue watching", rest.length)),
         rest.length ? el("div", { className: "cards" }, ...rest.map(showCard)) : el("p", { className: "status", textContent: "Nothing to continue. Search for a show to start." })));
     }
+    top.push(el("section", { id: "favorites", className: "panel", hidden: true }));
     // Importing is only useful before there is a list, so nothing else links to it.
     if (canImport && !Object.keys(shows).length) top.push(el("section", {}, el("a", { href: "#/import", className: "more", textContent: "Import from MyAnimeList and ani-cli" })));
     view.replaceChildren(...top, recent);
+    drawFavorites();
   } else {
     // The phone plays in the browser and keeps its own history.
     const ids = Object.keys(lastEp).filter((id) => titles[id]);
@@ -808,7 +952,7 @@ async function renderHome() {
   const season = await api(`/api/browse?${browseQuery({ ...seasonAt(0), tags: [] }, 1)}`).catch(() => null);
   if (!season?.shows.length) return;
   recent.hidden = false;
-  recent.append(
+  recent.replaceChildren(
     el("div", { className: "head" }, heading("calendar", "This season"), el("a", { href: "#/season", className: "more", textContent: "See all" })),
     posterRow(season.shows.filter((s) => !s.meta.movie)));
 }
@@ -863,8 +1007,10 @@ async function renderShow(query, dubFirst) {
     if (location.hash !== here) return;
     opened = { hash: here, show };
   }
-  const { mpv, shows } = await api("/api/progress");
+  const progress = await api("/api/progress");
   if (location.hash !== here) return;
+  const { mpv, shows } = progress;
+  shelve(progress);
   drawnState = watchedState(shows);
   const { id, malId, meta, episodes: list, dub } = opened.show;
   const title = opened.show.title ?? titles[id] ?? meta?.title ?? id;
@@ -909,9 +1055,9 @@ async function renderShow(query, dubFirst) {
   const similar = el("section", { className: "panel", hidden: true });
   view.className = "full";
   view.replaceChildren(
-    hero(show, facts, next, ...(next ? [playButton(id, show, next)] : []), ...(state ? [el("strong", { textContent: state })] : []),
+    about(hero(show, facts, next, ...(next ? [playButton(id, show, next)] : []), ...(state ? [el("strong", { textContent: state })] : []),
       // The provider sometimes files a show under another id; its own search still finds it.
-      ...(!list.length && meta?.out !== 0 ? [el("a", { href: `#/search/${encodeURIComponent(title)}`, className: "button", textContent: "Search for it by name" })] : [])),
+      ...(!list.length && meta?.out !== 0 ? [el("a", { href: `#/search/${encodeURIComponent(title)}`, className: "button", textContent: "Search for it by name" })] : [])), { id, malId, title }),
     el("div", { className: "split" },
       ...(synopsis ? [el("section", { className: "panel about" }, el("div", { className: "head" }, heading("info", "About")), el("p", { className: "synopsis", textContent: synopsis }))] : []),
       ...(grid.children.length ? [el("section", { className: "panel" }, el("div", { className: "head" }, heading("list", "Episodes", list.length), ...voices), grid)] : [])),
@@ -950,16 +1096,17 @@ function episodeTile(id, title, { ep, epId }, { eps }, next, undubbed) {
   const rec = eps[ep];
   const isNext = next?.ep === Number(ep);
   const note = rec?.done ? "Watched" : rec ? `Stopped at ${clock(rec.time)}` : undubbed ? "Not dubbed yet" : isNext ? "Up next" : "";
-  const check = button("check", `${rec?.done ? "Unmark" : "Mark as watched up to"} episode ${ep}`, async () => {
-    try {
-      await api(`/api/mark?${new URLSearchParams({ id, title, ep, done: !rec?.done })}`, { method: "POST" });
-      route();
-    } catch (err) {
-      notify(err.message);
-    }
-  }, el("i", {}, icon("check")));
-  return el("div", { className: `tile${rec?.done ? " seen" : ""}${isNext ? " next" : ""}` },
-    button("play", `Play episode ${ep}`, () => playInMpv(id, title, { ep, epId }), ...tileParts(ep, note)), check);
+  const mark = () => markEpisode(id, title, ep, !rec?.done);
+  const play = (restart) => playInMpv(id, title, { ep, epId }, restart);
+  const check = button("check", `${rec?.done ? "Unmark" : "Mark as watched up to"} episode ${ep}`, mark, el("i", {}, icon("check")));
+  const stopped = !rec?.done && rec?.time;
+  const menu = [
+    ["play", stopped ? `Continue from ${clock(rec.time)}` : "Play", () => play(false)],
+    ...(stopped ? [["restart", "Play from the start", () => play(true)]] : []),
+    ["check", rec?.done ? "Mark as not watched" : "Mark as watched", mark],
+  ];
+  return el("div", { className: `tile${rec?.done ? " seen" : ""}${isNext ? " next" : ""}`, menu },
+    button("play", `Play episode ${ep}`, () => play(false), ...tileParts(ep, note)), check);
 }
 
 // The server writes "line:X%,end" on every cue so its bottom edge sits at X% of the video.
@@ -1171,4 +1318,5 @@ window.addEventListener("focus", async () => {
   const now = await api("/api/library").catch(() => null);
   if (now && location.hash === here && watchedState(now.shows) !== drawnState) route();
 });
+api("/api/progress").then(shelve, () => {}); // for the stars and menus of the pages that do not ask for it
 route();
