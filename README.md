@@ -119,7 +119,7 @@ On an episode, the right button also offers **Play from the start** when you sto
 <details>
 <summary><b>See what you watched, and read more about a show</b></summary>
 
-Click the gear at the top right, then **Watch history**. It counts your shows, episodes and hours. For episodes marked by hand it uses the usual length of the show.
+Click the gear at the top right, then **Watch history**. It counts your shows, episodes and hours, and says how many you are watching now. Filter it by watching, finished, paused, dropped, or by your score. For episodes marked by hand it uses the usual length of the show.
 
 The icons next to each show, also on its own page, open it on MyAnimeList, AniList, LiveChart or Kitsu, in your browser.
 

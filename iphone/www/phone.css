@@ -88,6 +88,9 @@ main.full { padding: 16px var(--gutter) 28px; gap: 22px; }
 .chips { margin: 0 calc(var(--gutter) * -1) 16px; padding: 0 var(--gutter); }
 .tabs a, .tabs button { min-height: 40px; }
 .chip { min-height: 44px; }
+.chips.all { flex-wrap: wrap; }
+.chips.all .chip { min-height: 40px; }
+.head select { height: 40px; font-size: 16px; }
 .filters select { height: 44px; }
 .filters > * { flex: 1 1 30%; }
 .parts { margin-bottom: 14px; }

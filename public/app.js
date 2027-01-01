@@ -356,15 +356,15 @@ const loadTags = async () => (tagNames ??= await api("/api/tags"));
 // Lists already loaded, by address, so Back returns to the same place in a long one.
 const browsed = new Map();
 
+const select = (label, options, value, onChange) => {
+  const s = el("select", { ariaLabel: label }, ...options.map(([v, text]) => el("option", { value: v, textContent: text })));
+  s.value = value;
+  s.addEventListener("change", () => onChange(s.value));
+  return s;
+};
 async function renderBrowse(filter) {
   const here = location.hash;
   const go = (change) => { location.hash = browseHash({ ...filter, ...change }); };
-  const select = (label, options, value, onChange) => {
-    const s = el("select", { ariaLabel: label }, ...options.map(([v, text]) => el("option", { value: v, textContent: text })));
-    s.value = value;
-    s.addEventListener("change", () => onChange(s.value));
-    return s;
-  };
 
   const same = (f) => f.year === filter.year && f.season === filter.season;
   const tabs = [["Previous", seasonAt(-1)], ["Current", seasonAt(0)], ["Next", seasonAt(1)],
@@ -1118,6 +1118,9 @@ const hours = (seconds) => {
   const minutes = Math.round(seconds / 60);
   return [minutes >= 60 && `${Math.floor(minutes / 60).toLocaleString("en-US")} h`, (minutes < 60 || (minutes < 6000 && minutes % 60)) && `${minutes % 60} min`].filter(Boolean).join(" ");
 };
+// What of it is on screen: one of GROUPS or "", and a score, "none" or "best" (all with one, the best first).
+const GROUPS = { watching: "Watching", finished: "Finished", ...STATES };
+const only = { group: "", score: "" };
 async function renderStats() {
   const here = location.hash;
   if (!view.querySelector(".numbers")) view.replaceChildren(el("p", { className: "status", textContent: "Loading..." }));
@@ -1130,28 +1133,49 @@ async function renderStats() {
     const watched = eps.filter((e) => e.done).length;
     // Of one marked by hand only the usual length is known.
     const seconds = eps.reduce((sum, e) => sum + (e.done ? e.duration || (show.meta?.minutes ?? MINUTES) * 60 : e.time), 0);
-    return { id, show, watched, seconds, finished: Boolean(show.meta?.total && watched >= show.meta.total) };
+    const { state, score } = noteOf({ id, malId: show.malId }, show);
+    return { id, show, watched, seconds, score, group: state ?? (isFinished(show) ? "finished" : "watching") };
   }).sort((a, b) => b.show.updatedAt - a.show.updatedAt);
-  const sum = (key) => list.reduce((n, s) => n + Number(s[key]), 0);
+  const sum = (key) => list.reduce((n, s) => n + s[key], 0);
+  const inGroup = (group) => list.filter((s) => !group || s.group === group);
+  const scored = (some, score) => some.filter((s) => !score || (score === "none" ? !s.score : score === "best" ? s.score : s.score === Number(score)));
   const number = (label, value) => el("div", {}, el("strong", { textContent: value }), el("small", { textContent: label }));
-  const row = ({ id, show, watched, seconds, finished }) => {
+  const row = ({ id, show, watched, seconds, score: given, group }) => {
     const { meta, malId } = show;
-    const { state, score: given } = noteOf({ id, malId }, show);
     const href = `#/anime/${id}`;
     const total = meta?.total;
     return tinted(el("article", { show: { id }, className: isFavorite({ id, malId }) ? "fav" : "" },
       ...(meta?.banner ? [el("img", { className: "art", src: meta.banner, alt: "", loading: "lazy" })] : []),
       el("a", { className: "pic", href, ariaLabel: nameOf(show) }, cover(show)),
       el("div", {}, el("h3", {}, el("a", { href, textContent: nameOf(show) })),
-        el("small", {}, state ? el("b", { className: state, textContent: STATES[state] }) : finished ? el("b", { textContent: "Finished" }) : `${watched}${total ? ` of ${total}` : ""} episode${(total ?? watched) === 1 ? "" : "s"}`, ` · ${hours(seconds)}`, ...(given ? [` · Your score: ${given}`] : [])),
+        el("small", {}, group !== "watching" ? el("b", { className: group, textContent: GROUPS[group] }) : `${watched}${total ? ` of ${total}` : ""} episode${(total ?? watched) === 1 ? "" : "s"}`, ` · ${hours(seconds)}`, ...(given ? [` · Your score: ${given}`] : [])),
         ...(malId ? [siteLinks(malId, show.title)] : []))), meta);
   };
+  const panel = el("section", { className: "panel" });
+  const draw = () => {
+    const some = scored(inGroup(only.group), only.score);
+    if (only.score === "best") some.sort((a, b) => b.score - a.score);
+    const chip = (text, count, key, value) => {
+      const on = only[key] === value;
+      const b = button(`chip${on ? " on" : ""}`, text, () => { only[key] = on ? "" : value; draw(); }, text, el("small", { textContent: count }));
+      b.ariaPressed = on;
+      return b;
+    };
+    const ofGroup = inGroup(only.group);
+    const chips = el("div", { className: "chips all" }, chip("All", scored(list, only.score).length, "group", ""),
+      ...Object.entries(GROUPS).map(([group, text]) => chip(text, scored(inGroup(group), only.score).length, "group", group)),
+      chip("No score", scored(ofGroup, "none").length, "score", "none"));
+    const score = select("Score", [["", "Any score"], ["best", "Best first"], ...Array.from({ length: 10 }, (_, i) => String(10 - i)).map((n) => [n, `★ ${n} (${scored(ofGroup, n).length})`])],
+        only.score === "none" ? "" : only.score, (n) => { only.score = n; draw(); });
+    panel.replaceChildren(el("div", { className: "head" }, heading("list", "What you watched", some.length), ...(list.length ? [score] : [])), ...(list.length ? [chips] : []),
+      some.length ? el("div", { className: "cards" }, ...some.map(row)) : el("p", { className: "status", textContent: list.length ? "No shows with these filters." : "Nothing yet. What you watch here is counted." }));
+  };
+  draw();
   view.className = "full";
   view.replaceChildren(
     el("section", {}, el("div", { className: "head" }, el("h1", { textContent: "Watch history" })),
-      el("div", { className: "numbers" }, number("Anime", list.length), number("Finished", sum("finished")), number("Episodes watched", sum("watched").toLocaleString("en-US")), number("Time watching", hours(sum("seconds"))))),
-    el("section", { className: "panel" }, el("div", { className: "head" }, heading("list", "What you watched")),
-      list.length ? el("div", { className: "cards" }, ...list.map(row)) : el("p", { className: "status", textContent: "Nothing yet. What you watch here is counted." })));
+      el("div", { className: "numbers" }, number("Watching", inGroup("watching").length), number("Finished", inGroup("finished").length), number("Anime", list.length), number("Episodes watched", sum("watched").toLocaleString("en-US")), number("Time watching", hours(sum("seconds"))))),
+    panel);
 }
 
 // The sites anichip depends on, in the order of the health page: name, and what stops without it.

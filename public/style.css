@@ -179,6 +179,8 @@ button.wide { width: 100%; margin-bottom: 8px; }
 .chip, .pills a { display: inline-flex; align-items: center; min-height: 28px; padding: 0 11px; border: 1px solid transparent; border-radius: 999px; background: var(--fill); color: var(--text-2); font-size: 13px; font-weight: 500; text-decoration: none; transition: background-color .12s var(--ease); }
 @media (hover: none) { .chip { min-height: 38px; } }
 .chip:hover { color: var(--text); }
+.chip small { color: inherit; font-size: inherit; opacity: .6; }
+.head select { min-height: 30px; margin-left: auto; padding: 0 10px; border: 0; border-radius: 999px; background: var(--fill); color: var(--text-2); font-size: 13px; font-weight: 500; }
 .chip.on, button.chip.on:hover:not(:disabled) { background: var(--text); color: var(--bg); }
 
 .score { color: var(--text); font-weight: 600; }
@@ -380,12 +382,14 @@ video::cue {
 .sync input { flex: 1; min-width: 0; height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--fill-2); font-size: 16px; }
 
 /* Watch history */
-.numbers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-@media (max-width: 760px) { .numbers { grid-template-columns: 1fr 1fr; } }
+.numbers { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+@media (max-width: 760px) { .numbers { grid-template-columns: repeat(6, 1fr); } .numbers > div { grid-column: span 2; } .numbers > :nth-child(n + 4) { grid-column: span 3; } }
 .numbers > div { display: grid; gap: 2px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .numbers strong { font-family: var(--display); font-size: 30px; line-height: 1.15; letter-spacing: -.02em; }
 .numbers small { color: var(--muted); font-size: 13px; }
 .cards small b { color: var(--good); font-weight: 600; }
+.cards small .paused { color: #ffd60a; }
+.cards small .dropped { color: var(--bad); }
 
 /* The icons of the sites about anime */
 .sites { display: flex; gap: 8px; }
