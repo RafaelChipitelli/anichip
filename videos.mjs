@@ -29,8 +29,9 @@ async function either(keys, first, second, enough = Boolean) {
 }
 
 const ownMal = (id) => Number(id?.match(/^mal-(\d+)$/)?.[1]) || null;
+const knownMal = (id) => ownMal(id) ?? progress[id]?.malId ?? peek(`mal ${id}`);
 export async function malId(id) {
-  const known = ownMal(id) ?? progress[id]?.malId ?? peek(`mal ${id}`);
+  const known = knownMal(id);
   if (known) return known;
   const found = await site.malId(id);
   if (found) put(`mal ${id}`, found);
@@ -91,13 +92,13 @@ export const dubbed = (id) => either(["site"], async () => {
 export async function source(epId, dub = false) {
   const [, own, number] = epId.match(/^spare:(.+):([\d.]+)$/) ?? [];
   if (own) return spare.source(own, number, dub);
+  const place = places.get(epId);
   return either(["site", "video"], async () => {
-    const file = await site.source(epId, dub);
+    const file = await site.source(epId, dub, place && { mal: knownMal(place.id), ep: place.ep });
     const playlist = await site.fetchText(file.master, file.referer);
     if (!playlist.startsWith("#EXTM3U")) throw new Error("No playlist at the address of the video");
     return { ...file, playlist };
   }, async () => {
-    const place = places.get(epId);
     if (!place) throw new Error(`Episode ${epId} was not listed.`);
     return spare.source((await onSpare(place.id)).id, place.ep, dub);
   });

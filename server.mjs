@@ -11,7 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { extname, join } from "node:path";
 import { allTags, backdrops, browse, canImport, extras, favorite, favorites, forget, importOptions, importShows, latest, library, links, mark, recommended, restore, searchShows, show, warm, unmark } from "./library.mjs";
-import { play, progress } from "./mpv.mjs";
+import { getReady, isPlaying, play, progress } from "./mpv.mjs";
 import { DATA, ROOT } from "./paths.mjs";
 import { explain, status, test } from "./status.mjs";
 import { startSync, stopSync, sync, syncChanges, syncFirst, syncState } from "./sync.mjs";
@@ -248,7 +248,11 @@ async function handle(req, res) {
   }
   if (path === "/api/play" && req.method === "POST") {
     if (!isThisComputer(req)) return send(res, 403, "mpv only opens from the computer itself.");
-    const { id, title, ep, epId, lang, name, dub, restart } = Object.fromEntries(url.searchParams);
+    const { id, title, ep, epId, lang, name, dub, restart, ready } = Object.fromEntries(url.searchParams);
+    if (ready !== undefined) { // not to open it, only to have it prepared
+      if (!isPlaying(id)) getReady(epId, lang, dub !== undefined);
+      return json(res, {});
+    }
     return json(res, await play(id, title, ep, epId, { wanted: lang, name, dub: dub !== undefined, restart: restart !== undefined }));
   }
 

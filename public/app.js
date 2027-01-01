@@ -579,12 +579,15 @@ function upNext({ last, eps, meta }) {
   return at(ep, eps[ep]?.done ? null : eps[ep]);
 }
 
-async function continueShow(id, { title, last, eps, meta }) {
+const toContinue = (list, { last, eps }) => {
+  const at = list.findIndex((e) => e.ep === last);
+  return list[eps[last]?.done ? at + 1 : Math.max(at, 0)];
+};
+async function continueShow(id, show) {
+  const { title, meta } = show;
   try {
     rememberTitle(id, title, meta?.romaji);
-    const list = await getEpisodes(id);
-    const at = list.findIndex((e) => e.ep === last);
-    const target = list[eps[last]?.done ? at + 1 : Math.max(at, 0)];
+    const target = toContinue(await getEpisodes(id), show);
     if (!target) return notify("The next episode is not available yet.");
     await playInMpv(id, title, target);
   } catch (err) {
@@ -1265,6 +1268,10 @@ async function renderShow(query, dubFirst) {
       ...(synopsis ? [el("section", { className: "panel about" }, el("div", { className: "head" }, heading("info", "About")), el("p", { className: "synopsis", textContent: synopsis }))] : []),
       ...(grid.children.length ? [el("section", { className: "panel" }, el("div", { className: "head" }, heading("list", "Episodes", list.length), ...voices), grid)] : [])),
     similar);
+
+  // The episode the button opens is the one most likely next, so the server gets it ready.
+  const target = next && toContinue(list, show);
+  if (target) api(`/api/play?${new URLSearchParams({ id, epId: target.epId, lang: subsBox.value, ...(wantsDub(id) && { dub: 1 }), ready: 1 })}`, { method: "POST" }).catch(() => {});
 
   // The pictures and the recommendations come from other sites, so the page does not wait for them.
   if (malId && !opened.extras) {

@@ -93,11 +93,12 @@ function deobfuscate(blob) {
   return bytes.toString("utf8");
 }
 
+const serversOf = async (epId) => (await fetchText(`${BASE}/api/theme/episode/servers?episodeId=${epId}`))
+  .replace(/\\"/g, '"')
+  .split("server-item");
+
 // The address of the player page for one episode, or null when it has no usable server.
-async function embedUrl(epId, mode) {
-  const servers = (await fetchText(`${BASE}/api/theme/episode/servers?episodeId=${epId}`))
-    .replace(/\\"/g, '"')
-    .split("server-item");
+function embedUrl(servers, mode) {
   // Only the ZokoAnime embed uses the format deobfuscate() understands.
   let hash = null;
   for (const s of servers) {
@@ -113,7 +114,7 @@ const malIds = new Map();
 export async function malId(id) {
   if (malIds.has(id)) return malIds.get(id);
   const [first] = await episodes(id);
-  const embed = first && (await embedUrl(first.epId, "sub"));
+  const embed = first && embedUrl(await serversOf(first.epId), "sub");
   const found = Number(embed?.match(/\/mal\/(\d+)\//)?.[1]) || null;
   malIds.set(id, found);
   return found;
@@ -122,13 +123,17 @@ export async function malId(id) {
 // Resolves one episode to { master, referer, subtitles: [{ lang, src }], times, dub }, where times has
 // the start and end of the opening (op) and the ending (ed), in seconds, when the site knows them.
 // `dub` asks for the English dub; the answer has it false when the episode does not have one.
-export async function source(epId, dub = false) {
-  const dubEmbed = dub ? await embedUrl(epId, "dub") : null;
-  const embed = dubEmbed ?? (await embedUrl(epId, "sub"));
+// With `mal` and `ep`, the player page is asked for where it usually is, while the site tells where it is.
+export async function source(epId, dub = false, { mal, ep } = {}) {
+  const usual = mal && `https://zokoanime.video/stream/mal/${mal}/${ep}/${dub ? "dub" : "sub"}`;
+  const early = usual && fetchText(usual).catch(() => null);
+  const servers = await serversOf(epId);
+  const dubEmbed = dub ? embedUrl(servers, "dub") : null;
+  const embed = dubEmbed ?? embedUrl(servers, "sub");
   if (!embed) throw new Error(`No ZokoAnime server for episode ${epId}`);
   // The stream host wants the embed site as referer.
   const referer = embed.replace(/^(https?:\/\/[^/]*).*/, "$1/");
-  const blob = (await fetchText(embed)).match(/window\.__P="([^"]*)"/)?.[1];
+  const blob = ((embed === usual && (await early)) || (await fetchText(embed))).match(/window\.__P="([^"]*)"/)?.[1];
   if (!blob) throw new Error(`No player config in ${embed}`);
   const json = deobfuscate(blob);
   const master = json.match(/"src":"([^"]*\.m3u8[^"]*)"/)?.[1];
