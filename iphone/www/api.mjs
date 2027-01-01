@@ -1,12 +1,14 @@
 // The part of server.mjs the page needs, answered inside the app.
 import { allTags, backdrops, browse, extras, favorite, favorites, forget, latest, library, links, mark, recommended, restore, searchShows, show, unmark } from "./library.mjs";
 import { progress } from "./mpv.mjs";
-import { dubbedShows, episodes } from "./provider.mjs";
+import { dubbedShows } from "./provider.mjs";
 import { explain, status, test } from "./status.mjs";
 import { startSync, stopSync, sync, syncFirst, syncState } from "./sync.mjs";
+import { episodes } from "./videos.mjs";
 
 export { missingTimes, save, startOf } from "./mpv.mjs";
-export { UA, fetchText, source } from "./provider.mjs";
+export { UA } from "./provider.mjs";
+export { source, subtitleText } from "./videos.mjs";
 export { pick } from "./subtitles.mjs";
 export { explain };
 export { renew } from "./cache.mjs";

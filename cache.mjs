@@ -28,6 +28,9 @@ export function put(key, value) {
   }, 3000);
 }
 
+// The saved value, however old.
+export const peek = (key) => kept.get(key)?.value ?? null;
+
 // Someone asked for the newest: for a moment, lists older than a minute are not good enough.
 let renewed = 0;
 export const renew = () => { renewed = Date.now(); };

@@ -12,15 +12,17 @@ export const UA =
 const EMBED_KEY = Buffer.from("otaku-embed-v1");
 
 // The provider allows 90 requests a minute. Over that it answers 429: wait and try once more.
-export async function fetchText(url, referer, retry = true) {
+// `backup`: it is for miruro.mjs, whose servers also want Origin.
+export async function fetchText(url, referer, retry = true, backup = false) {
   const headers = { "User-Agent": UA };
   if (referer) headers.Referer = referer;
-  const site = url.startsWith(BASE) ? "site" : "video";
+  if (referer && backup) headers.Origin = new URL(referer).origin;
+  const site = backup ? "backup" : url.startsWith(BASE) ? "site" : "video";
   const res = await ask(site, url, { headers });
   if (res.status === 429 && retry) {
-    const wait = Math.min(Number(res.headers.get("retry-after")) || 30, 60);
+    const wait = Math.min(Number(res.headers.get("retry-after")) || (backup ? 3 : 30), 60);
     await new Promise((resolve) => setTimeout(resolve, wait * 1000));
-    return fetchText(url, referer, false);
+    return fetchText(url, referer, false, backup);
   }
   const text = await res.text();
   if (/<title>Just a moment/i.test(text)) throw failure(site, new Error(`Blocked by Cloudflare: ${url}`), 403);

@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { REFRESH, keep, put } from "./cache.mjs";
 import { isPlaying, persist, progress, write } from "./mpv.mjs";
 import { DATA } from "./paths.mjs";
-import { dubbed, episodes, malId, search } from "./provider.mjs";
-import { ask, failure } from "./status.mjs";
+import { search } from "./provider.mjs";
+import { ask, failure, isDown } from "./status.mjs";
+import { dubbed, episodes, find, malId, onSite } from "./videos.mjs";
 
 const CONFIG = join(DATA, "config.json");
 const HISTORY = join(homedir(), ".local", "state", "ani-cli", "ani-hsts");
@@ -169,7 +170,11 @@ export async function searchShows(query, dub = false) {
     console.error(err.message);
     return [];
   });
-  const [found, named] = await Promise.all([search(query, dub), byName]);
+  // Without the site AniList still finds shows, and the backup may have them.
+  let failed = null;
+  const bySite = !dub && isDown("site") ? [] : search(query, dub).catch((err) => { failed = err; return []; });
+  const [found, named] = await Promise.all([bySite, byName]);
+  if (failed && (dub || !named.length)) throw failed;
   for (const s of named) put(s.malId, s.meta);
 
   const words = plain(query).split(" ");
@@ -198,9 +203,11 @@ export async function show({ id = null, malId: mal = null }) {
         return progress[id]?.meta ?? null;
       })
     : null;
+  // The history may have it under another id: of the site, or of the backup.
+  const saved = mal && !progress[id] && Object.entries(progress).find(([key, s]) => s.malId === mal || key === `mal-${mal}`);
+  if (saved) [id, { title }] = saved;
   if (!id && meta && meta.out !== 0) {
-    const saved = Object.entries(progress).find(([, s]) => s.malId === mal);
-    const found = saved ? { id: saved[0], title: saved[1].title } : await findOnProvider(mal, meta);
+    const found = await find(mal, meta);
     if (found) ({ id, title } = found);
   }
   const [list, dub] = id ? await Promise.all([episodes(id), dubbed(id).catch(() => null)]) : [[], null];
@@ -382,7 +389,7 @@ export async function favorite({ id = null, malId: mal = null, title, on }) {
     const added = { malId: mal, id, title: meta?.title ?? title, meta };
     favorites.unshift(added);
     if (!id && meta && meta.out !== 0) { // takes some searches, so nobody waits for it
-      findOnProvider(mal, meta).then((found) => {
+      onSite(mal, meta).then((found) => {
         if (!found) return;
         added.id = found.id;
         write(FAVORITES, favorites);
@@ -442,16 +449,6 @@ function aniCliHistory() {
   });
 }
 
-// The provider's entry for a MAL id, by title. The id in the video address confirms the match.
-async function findOnProvider(id, meta) {
-  for (const title of new Set([meta.title, meta.romaji, ...meta.synonyms.filter((t) => /^[\x20-\x7e]+$/.test(t)).slice(0, 3)])) {
-    for (const { id: found, title: name } of (await search(title)).slice(0, 3)) {
-      if ((await malId(found)) === id) return { id: found, title: name };
-    }
-  }
-  return null;
-}
-
 // The provider renumbers its shows now and then, which leaves old history entries pointing at
 // nothing. Those are looked up again by their exact title; null when that fails too.
 async function resolveEntry(h) {
@@ -484,7 +481,7 @@ export async function importOptions() {
     let show = shows.find((s) => s.malId === m.anime_id);
     if (!show) {
       const meta = metas.get(m.anime_id);
-      const r = meta && (await findOnProvider(m.anime_id, meta));
+      const r = meta && (await onSite(m.anime_id, meta));
       if (!r) return missing.push(meta?.title ?? String(m.anime_title));
       show = { ...r, malId: m.anime_id, aniCli: history.find((h) => h.id === r.id)?.ep ?? null };
       shows.push(show);

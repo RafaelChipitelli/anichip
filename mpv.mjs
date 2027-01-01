@@ -5,9 +5,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { connect } from "node:net";
 import { join } from "node:path";
 import { DATA, MPV, ROOT } from "./paths.mjs";
-import { episodes, fetchText, malId, source } from "./provider.mjs";
 import { ask } from "./status.mjs";
 import { pick } from "./subtitles.mjs";
+import { episodes, malId, source, subtitleText } from "./videos.mjs";
 
 const FILE = join(DATA, "progress.json");
 // An episode counts as watched when its ending starts, or from this part of it on when that is not known.
@@ -39,8 +39,8 @@ function save(id, title, ep, time, duration, ending) {
 // Given the master playlist, mpv opens every quality before playing, which takes about 5s more.
 // Returns the best quality and the audio track, when the audio is separate: the English one for a
 // dub, else the default.
-async function bestStream(master, referer, dub) {
-  const lines = (await fetchText(master, referer)).split(/\r?\n/);
+function bestStream({ master, playlist, dub }) {
+  const lines = playlist.split(/\r?\n/);
   let video = null;
   let audio = null;
   let best = 0;
@@ -61,19 +61,20 @@ async function bestStream(master, referer, dub) {
 const SUBS = join(DATA, "subs");
 // Saves the subtitles as "<language>.vtt", which is the name mpv lists them by, and returns the
 // files with the chosen one first. The others only make it if they arrive soon.
-async function saveSubtitles(subtitles, chosen, referer) {
+async function saveSubtitles(file, chosen) {
+  const { subtitles } = file;
   const texts = await Promise.all(subtitles.map(({ src }) => Promise.race([
-    fetchText(src, referer, false).catch(() => null),
+    subtitleText(src, file, false).catch(() => null),
     ...(src === chosen.src ? [] : [new Promise((resolve) => setTimeout(resolve, 3000, null))]),
   ])));
   rmSync(SUBS, { recursive: true, force: true });
   mkdirSync(SUBS, { recursive: true });
   const files = [];
   subtitles.forEach(({ lang, src }, i) => {
-    const file = join(SUBS, `${lang.replace(/[^\w ()-]/g, "")}.vtt`);
-    if (texts[i]) writeFileSync(file, texts[i]);
-    if (src === chosen.src) files.unshift(texts[i] ? file : src);
-    else if (texts[i]) files.push(file);
+    const name = join(SUBS, `${lang.replace(/[^\w ()-]/g, "")}.vtt`);
+    if (texts[i]) writeFileSync(name, texts[i]);
+    if (src === chosen.src) files.unshift(texts[i] ? name : src);
+    else if (texts[i]) files.push(name);
   });
   return files;
 }
@@ -100,13 +101,12 @@ function openPipe(path, child) {
 
 // What mpv needs to open an episode.
 async function prepare(epId, wanted, wantDub) {
-  const { master, referer, subtitles, times, dub } = await source(epId, wantDub);
-  const subtitle = pick(subtitles, wanted);
-  const [{ video, audio }, files] = await Promise.all([
-    bestStream(master, referer, dub),
-    subtitle ? saveSubtitles(subtitles, subtitle, referer) : [],
-  ]);
-  return { video, audio, files, referer, times, dub, lang: subtitle?.lang ?? null };
+  const file = await source(epId, wantDub);
+  const { referer, times, dub, backup } = file;
+  const subtitle = pick(file.subtitles, wanted);
+  const files = subtitle ? await saveSubtitles(file, subtitle) : [];
+  const headers = backup ? [`Origin: ${new URL(referer).origin}`] : [];
+  return { ...bestStream(file), files, referer, headers, times, dub, lang: subtitle?.lang ?? null };
 }
 // English subtitles are off over English voices, until the person turns them on in the player.
 const silent = (file, wanted) => file.dub && (wanted ?? "English") === "English";
@@ -137,7 +137,7 @@ const mediaTitle = (title, ep) => `${title} Episode ${ep}`;
 // language and if it is dubbed.
 export async function play(id, title, ep, epId, { wanted, name = title, dub: wantDub = false, restart = false }) {
   const first = await prepare(epId, wanted, wantDub);
-  const { video, audio, files, referer, times, lang, dub } = first;
+  const { video, audio, files, referer, headers, times, lang, dub } = first;
   // One player at a time. Waiting for the old one also gets its position saved.
   await stop();
 
@@ -147,6 +147,7 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
     `--input-ipc-server=${path}`,
     `--script=${join(ROOT, "player.lua")}`,
     `--referrer=${referer}`,
+    ...headers.map((header) => `--http-header-fields=${header}`),
     ...(audio ? [`--audio-file=${audio}`] : []),
     ...files.map((file) => `--sub-file=${file}`),
     ...(files.length ? [`--sid=${silent(first, wanted) ? "no" : 1}`] : []),
@@ -230,6 +231,7 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
         send("unobserve_property", 2);
         send("unobserve_property", 3);
         send("set_property", "referrer", file.referer);
+        send("set_property", "http-header-fields", file.headers);
         send("set_property", "audio-files", file.audio ? [file.audio] : []);
         send("set_property", "sub-files", file.files);
         send("set_property", "force-media-title", mediaTitle(title, ep));

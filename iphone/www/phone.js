@@ -91,11 +91,11 @@ function readCues(vtt) {
 
 // hls.js asks for the real addresses; this sends them through the app. Without the site of the player
 // as referer some pieces of the video are refused.
-function loaderFor(referer, UA) {
+function loaderFor({ referer, backup }, UA) {
   return class extends Hls.DefaultConfig.loader {
     load(context, config, callbacks) {
       const real = context.url;
-      context.url = via(real, { headers: { "User-Agent": UA, ...(referer && { Referer: referer }) } });
+      context.url = via(real, { headers: { "User-Agent": UA, ...(referer && { Referer: referer }), ...(backup && { Origin: new URL(referer).origin }) } });
       super.load(context, config, {
         ...callbacks,
         onSuccess: (response, stats, ctx, details) => {
@@ -110,7 +110,7 @@ function loaderFor(referer, UA) {
 let closePlayer = null;
 async function openPlayer(id, title, first, restart) {
   closePlayer?.();
-  const { UA, explain, fetchText, missingTimes, pick: choose, save, source, startOf } = await engine;
+  const { UA, explain, missingTimes, pick: choose, save, source, startOf, subtitleText } = await engine;
   const dubWanted = wantsDub(id);
   let wanted = subsBox.value; // the language to open episodes with; another one picked here stays until it closes
   let chose = false; // subtitles picked here, which stay as they are for the next episodes
@@ -293,7 +293,7 @@ async function openPlayer(id, title, first, restart) {
     showLang();
     if (!chosen) return;
     // The video plays without them when they do not come.
-    const vtt = await fetchText(chosen.src, file.referer).catch((err) => { tell("log", `subtitles: ${err.message}`); return null; });
+    const vtt = await subtitleText(chosen.src, file).catch((err) => { tell("log", `subtitles: ${err.message}`); return null; });
     if (mine !== turn || lang !== chosen.lang) return;
     if (vtt) cues = readCues(vtt);
     else {
@@ -377,7 +377,7 @@ async function openPlayer(id, title, first, restart) {
   function watch(start) {
     if (!Hls.isSupported()) throw new Error("anichip needs iOS 17.4 or newer.");
     stream = new Hls({
-      loader: loaderFor(file.referer, UA),
+      loader: loaderFor(file, UA),
       startPosition: start || -1,
       // Start in the best quality, as for a fast connection, rather than measure it with the worst one.
       abrEwmaDefaultEstimate: 20e6,

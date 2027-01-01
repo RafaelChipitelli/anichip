@@ -105,6 +105,10 @@ terminal), and Safari in HTTPS-Only mode refuses it.
 - `provider.mjs` scrapes search results, episode lists and stream sources. It is a port of the
   `hianime_*` functions of [ani-cli](https://github.com/pystardust/ani-cli) 5.1.7. When the site changes and this breaks, update ani-cli
   and diff those functions.
+- `miruro.mjs` does the same with another site, the backup, as a port of the `miruro_*` functions of ani-cli 5.2.4.
+  `videos.mjs` decides between the two: the backup answers when the first site fails, takes over 8 seconds or has
+  no episodes. A show keeps its id of the first site, so its history stays one; a show first opened from the
+  backup has the id `mal-<MAL id>`, and plays from the first site again once that is back.
 - `server.mjs` serves the UI and a JSON API, and proxies everything the player loads. The
   playlist host only answers with the embed site as `Referer`, and the segment CDN rejects any
   foreign `Origin`, so the browser cannot fetch either directly. Proxy URLs carry an HMAC

@@ -17,7 +17,8 @@ import { explain, status, test } from "./status.mjs";
 import { startSync, stopSync, sync, syncChanges, syncFirst, syncState } from "./sync.mjs";
 import { pick } from "./subtitles.mjs";
 import { check, update } from "./update.mjs";
-import { UA, dubbedShows, episodes, fetchText, source } from "./provider.mjs";
+import { UA, dubbedShows, fetchText } from "./provider.mjs";
+import { episodes, source, subtitleText } from "./videos.mjs";
 
 const PORT = Number(process.env.PORT ?? 8787);
 // Local only by default; `--lan` opens it to the other devices on the network.
@@ -53,7 +54,7 @@ function hasSession(req) {
   return safeEqual(cookies[COOKIE] ?? "", SESSION_VALUE);
 }
 
-// Media tokens carry what the proxy needs (upstream url, referer, subtitle line), signed so
+// Media tokens carry what the proxy needs (upstream url, referer, if it is the backup, subtitle line), signed so
 // the proxy only ever fetches what this server handed out.
 function signToken(payload) {
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -67,11 +68,11 @@ function readToken(token) {
 
 // Points every playlist entry at this proxy: nested playlists at /m/, binary data (segments,
 // keys, init sections) at /g/.
-function rewritePlaylist(text, baseUrl, referer) {
+function rewritePlaylist(text, baseUrl, referer, backup) {
   const isMaster = text.includes("#EXT-X-STREAM-INF");
   const proxied = (uri) => {
     const u = new URL(uri, baseUrl).href;
-    return isMaster ? `/m/${signToken({ u, r: referer })}` : `/g/${signToken({ u })}`;
+    return isMaster ? `/m/${signToken({ u, r: referer, b: backup })}` : `/g/${signToken({ u, ...(backup && { r: referer }) })}`;
   };
   // The provider declares a 10s target duration but has segments up to ~16s. The HLS spec
   // requires the target to cover every segment, and Safari's native player refuses to play
@@ -92,10 +93,10 @@ function rewritePlaylist(text, baseUrl, referer) {
 }
 
 // Streams one segment from the CDN, passing Range through so seeking stays cheap.
-async function proxySegment(req, res, url) {
+async function proxySegment(req, res, { u: url, r: referer }) {
   const abort = new AbortController();
   res.on("close", () => abort.abort());
-  const headers = { "User-Agent": UA };
+  const headers = { "User-Agent": UA, ...(referer && { Referer: referer, Origin: new URL(referer).origin }) };
   if (req.headers.range) headers.Range = req.headers.range;
   const up = await fetch(url, { headers, signal: abort.signal });
   const out = { "Content-Type": "video/mp2t", "Cache-Control": "private, max-age=3600", "Accept-Ranges": "bytes" };
@@ -147,11 +148,12 @@ async function handle(req, res) {
   if (path.startsWith("/m/") || path.startsWith("/s/") || path.startsWith("/g/")) {
     const payload = readToken(path.slice(3));
     if (!payload) return send(res, 403, "Bad token.");
-    if (path.startsWith("/g/")) return proxySegment(req, res, payload.u);
-    const text = await fetchText(payload.u, payload.r);
+    if (path.startsWith("/g/")) return proxySegment(req, res, payload);
     if (path.startsWith("/m/")) {
-      return send(res, 200, rewritePlaylist(text, payload.u, payload.r), "application/vnd.apple.mpegurl");
+      const text = await fetchText(payload.u, payload.r, true, payload.b);
+      return send(res, 200, rewritePlaylist(text, payload.u, payload.r, payload.b), "application/vnd.apple.mpegurl");
     }
+    const text = await subtitleText(payload.u, { referer: payload.r, backup: payload.b });
     return send(res, 200, positionCues(text, payload.line), "text/vtt; charset=utf-8");
   }
 
@@ -169,12 +171,12 @@ async function handle(req, res) {
   if (path === "/api/dubbed") return json(res, await dubbedShows(Number(url.searchParams.get("page")) || 1));
   if (path === "/api/episodes") return json(res, await episodes(url.searchParams.get("id") ?? ""));
   if (path === "/api/source") {
-    const { master, referer, subtitles, dub } = await source(url.searchParams.get("epId") ?? "", url.searchParams.has("dub"));
+    const { master, referer, subtitles, dub, backup } = await source(url.searchParams.get("epId") ?? "", url.searchParams.has("dub"));
     const subtitle = pick(subtitles, url.searchParams.get("lang") ?? undefined);
     const line = SUBTITLE_LINES[url.searchParams.get("title") ?? ""] ?? null;
     return json(res, {
-      master: `/m/${signToken({ u: master, r: referer })}`,
-      subtitle: subtitle && `/s/${signToken({ u: subtitle.src, r: referer, line })}`,
+      master: `/m/${signToken({ u: master, r: referer, b: backup })}`,
+      subtitle: subtitle && `/s/${signToken({ u: subtitle.src, r: referer, b: backup, line })}`,
       lang: subtitle?.lang ?? null,
       dub,
     });

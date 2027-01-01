@@ -1,8 +1,8 @@
 // Takes the place of the PC's mpv.mjs: the same record of what was watched, without mpv. The player is
 // in phone.js.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { malId } from "./provider.mjs";
 import { ask } from "./status.mjs";
+import { malId } from "./videos.mjs";
 
 const FILE = "progress.json";
 // An episode counts as watched when its ending starts, or from this part of it on when that is not known.

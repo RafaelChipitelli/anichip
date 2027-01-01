@@ -32,6 +32,21 @@ export function byLanguage(tracks) {
   return [...found.values()];
 }
 
+// The dialogue of an .ass file as WebVTT; anything else stays as it is. Drawings, karaoke and the text
+// placed over signs are left out.
+export function toVtt(text) {
+  if (!/^\uFEFF?\[Script Info\]/i.test(text)) return text;
+  const stamp = (time) => `0${time.trim()}0`; // 0:01:02.34
+  const cues = text.split(/\r?\n/).filter((line) => line.startsWith("Dialogue:")).flatMap((line) => {
+    const fields = line.split(",");
+    const words = fields.slice(9).join(",");
+    if (/\\(p[1-9]|pos|move|k)/i.test(words)) return [];
+    const plain = words.replace(/\{[^}]*\}/g, "").replace(/\\N/gi, "\n").replace(/\\h/g, " ").trim();
+    return plain ? [`${stamp(fields[1])} --> ${stamp(fields[2])}\n${/\\an[789]/.test(words) ? "{\\an8}" : ""}${plain}`] : [];
+  });
+  return `WEBVTT\n\n${cues.join("\n\n")}\n`;
+}
+
 // The wanted language, else its other version, else English, else whatever there is.
 export function pick(subtitles, wanted = "English") {
   const base = (lang) => lang.split(" (")[0];

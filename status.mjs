@@ -1,6 +1,7 @@
 // Which of the sites anichip depends on are working. A request that fails gets its site tested, and
 // only the test decides, so one lost answer does not count as the site being down. Nothing is tested
 // while all goes well, unless the health page asks.
+import * as spare from "./miruro.mjs";
 import { episodes, search, source, fetchText } from "./provider.mjs";
 
 const SLOW = 6000; // of a test, which takes one to four requests
@@ -8,7 +9,7 @@ const TIMEOUT = 12000;
 const AGAIN = { ok: 3000, other: 20000 }; // failures this close to a test share it, by what it found
 
 const NAMES = {
-  internet: "Your internet connection", site: "The video site", video: "The video site", anilist: "AniList",
+  internet: "Your internet connection", site: "The video site", video: "The video site", backup: "The backup video site", anilist: "AniList",
   anizip: "ani.zip", aniskip: "AniSkip", github: "GitHub",
 };
 // The first episode of a show that is always there, or null while the lists do not work.
@@ -30,6 +31,7 @@ const TESTS = {
     const { master, referer } = await source(episode.epId);
     await fetchText(master, referer);
   },
+  backup: async () => { await spare.source((await spare.find(52991, ["frieren"])).id, "1"); },
   anilist: async () => {
     const { data } = await answer("anilist", "https://graphql.anilist.co", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: "{ Media(id: 1) { id } }" }) });
@@ -79,6 +81,13 @@ async function run(key) {
   const bad = state === "slow" || state === "down";
   services[key] = { key, state, reason, since: bad ? services[key].since ?? start : null };
   return services[key];
+}
+
+// If a site is known to be down. Asking also has it tested, so that it is noticed when it is back.
+export function isDown(key) {
+  const down = services[key].state === "down";
+  if (down) test(key);
+  return down;
 }
 
 // A failure of one of the sites: the error says which, and the site gets tested. `code` is the HTTP one.

@@ -179,7 +179,7 @@ I made anichip for free and I want it to stay free. [Fork it](https://github.com
 
 ## Thank you
 
-**[ani-cli](https://github.com/pystardust/ani-cli) is why anichip exists.** I watched anime with it in the terminal, and that gave me the idea of making an app. The way anichip finds the episodes is also a port of its code, in `provider.mjs`. If you like the terminal, use it, and give it a star.
+**[ani-cli](https://github.com/pystardust/ani-cli) is why anichip exists.** I watched anime with it in the terminal, and that gave me the idea of making an app. The way anichip finds the episodes is also a port of its code, in `provider.mjs` and `miruro.mjs`. If you like the terminal, use it, and give it a star.
 
 anichip also stands on the work of:
 
@@ -200,8 +200,8 @@ None of them is part of anichip or answers for it.
 
 ## About
 
-anichip is an unofficial personal project. It hosts no videos: they are streamed from a third-party website, which can change or stop working at any time. Whether you may watch them depends on the rules where you live.
+anichip is an unofficial personal project. It hosts no videos: they are streamed from third-party websites, which can change or stop working at any time. Whether you may watch them depends on the rules where you live.
 
 The installer includes Node.js, mpv (GPL), hls.js and WebView2, with their licenses in the `licenses` folder of the installed app.
 
-The license is [GPL-3.0](LICENSE): you may use, change and share anichip, and a changed version that you share must be open under the same license. `provider.mjs` is a port of code from ani-cli, which has that license too. The anime artwork, including the app icon and the pictures on this page, belongs to its owners and is not covered by it. The same goes for the logos of MyAnimeList, AniList, LiveChart and Kitsu.
+The license is [GPL-3.0](LICENSE): you may use, change and share anichip, and a changed version that you share must be open under the same license. `provider.mjs` and `miruro.mjs` are ports of code from ani-cli, which has that license too. The anime artwork, including the app icon and the pictures on this page, belongs to its owners and is not covered by it. The same goes for the logos of MyAnimeList, AniList, LiveChart and Kitsu.

@@ -1039,8 +1039,9 @@ async function renderStats() {
 // The sites anichip depends on, in the order of the health page: name, and what stops without it.
 const SERVICES = {
   internet: ["Your internet", "Nothing opens without it."],
-  site: ["Search and episodes", "Shows cannot be found and their episodes do not open."],
-  video: ["Video", "Episodes do not open."],
+  site: ["Search and episodes", "Search finds less, and episodes come from the backup."],
+  video: ["Video", "Episodes play from the backup."],
+  backup: ["Backup video", "Nothing takes the place of the video site while it fails."],
   anilist: ["Covers and seasons", "Season, Popular and the details of shows stop updating. What was already loaded still shows."],
   anizip: ["Episode pictures and dates", "Episodes show without their picture, title and date."],
   aniskip: ["Skip opening and ending", "The skip buttons are missing in some episodes."],
