@@ -90,6 +90,15 @@ remembers how things were at its last sync, so a change made on either side is k
 removed. Two devices writing at once is refused by GitHub, and the second one joins what the first wrote. The key is in
 `.data/sync.json`. It is off until someone gives a key.
 
+## MyAnimeList
+
+`mal.mjs` adds each episode watched to the person's list, half a minute to a minute after it ends. It reads the entry
+first and only moves it forward. MyAnimeList does not let a Client ID be made public, so the code has none and the page
+shows nothing of this without one. To use it, [register an app](https://myanimelist.net/apiconfig) of type `other` with
+the redirect URLs `http://localhost:8787/mal` and `anichip://mal`, and with anichip closed put its Client ID in
+`mal.json`, next to `progress.json`: `{"client":"..."}`. **MyAnimeList** then shows in the settings, and sync takes the
+Client ID, but not the sign-in, to the other devices.
+
 ## Reaching it from the phone
 
 [Tailscale](https://tailscale.com) puts the phone and the computer on a private network and

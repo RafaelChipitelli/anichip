@@ -20,6 +20,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     if app.applicationState != .background { show() }
     return true
   }
+  // MyAnimeList opens anichip://mal at the end of the sign-in.
+  func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool {
+    guard url.scheme == "anichip", url.host == "mal" else { return false }
+    show()
+    (window?.rootViewController as? PageController)?.signedIn(url)
+    return true
+  }
   func applicationWillEnterForeground(_ app: UIApplication) { show() }
   private func show() {
     guard window == nil else { return }
@@ -45,6 +52,7 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
   private var playing = false
   private var ready = false // the page answers
   private var wanted: String? // the show to open once it does
+  private var signIn: URL? // and the sign-in to end
   private let finger = UIImpactFeedbackGenerator(style: .medium)
 
   override func loadView() {
@@ -53,7 +61,7 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
     config.mediaTypesRequiringUserActionForPlayback = []
     config.preferences.javaScriptCanOpenWindowsAutomatically = true // the links to other sites are looked up first
     config.setURLSchemeHandler(Files(), forURLScheme: "anichip")
-    for name in ["save", "player", "awake", "tap", "started", "alerts", "check", "log"] { config.userContentController.add(self, name: name) }
+    for name in ["save", "player", "awake", "tap", "started", "alerts", "check", "mal", "log"] { config.userContentController.add(self, name: name) }
     page = WKWebView(frame: .zero, configuration: config)
     page.isOpaque = false
     page.backgroundColor = UIColor(red: 0.043, green: 0.043, blue: 0.047, alpha: 1)
@@ -100,6 +108,7 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
       Web.started()
       ready = true
       if let id = wanted { open(show: id) }
+      if let url = signIn { signedIn(url) }
     case "alerts": Alerts.update()
     case "check": // only in the build test
       guard UserDefaults.standard.string(forKey: "test") != nil else { return }
@@ -107,6 +116,7 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
         await Alerts.check()
         note(await Alerts.state())
       }
+    case "mal": break // nothing is sent by it: it tells the page that signedIn is called
     case "tap": finger.impactOccurred() // felt by the finger that pulls the page down
     case "save":
       guard let file = message.body as? [String: String], let name = file["name"], let text = file["text"] else { return }
@@ -122,6 +132,12 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
     wanted = nil
     guard let name = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-"))) else { return }
     page.evaluateJavaScript("closePlayer?.(); location.hash = '#/anime/\(name)'; 0")
+  }
+
+  func signedIn(_ url: URL) {
+    guard ready else { return signIn = url }
+    signIn = nil
+    Task { _ = try? await page.callAsyncJavaScript("signedIn(address)", arguments: ["address": url.absoluteString], contentWorld: .page) }
   }
 
   private func note(_ text: String) {

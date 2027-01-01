@@ -12,7 +12,7 @@ const ROOT = join(HERE, "..");
 const DATA = process.env.DATA ?? join(ROOT, ".data", "iphone");
 mkdirSync(DATA, { recursive: true });
 const TYPES = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
-const SHARED = ["library.mjs", "cache.mjs", "miruro.mjs", "provider.mjs", "status.mjs", "subtitles.mjs", "sync.mjs", "videos.mjs", "subtitle-lines.json"]; // as in build.sh
+const SHARED = ["library.mjs", "cache.mjs", "mal.mjs", "miruro.mjs", "provider.mjs", "status.mjs", "subtitles.mjs", "sync.mjs", "videos.mjs", "subtitle-lines.json"]; // as in build.sh
 
 function find(name) {
   if (name === "hls.min.js") return createRequire(import.meta.url).resolve("hls.js/dist/hls.min.js");
@@ -22,6 +22,7 @@ function find(name) {
 const adapt = (name, text) => (name === "style.css" ? text.replaceAll("(hover: none)", "(min-width: 0)").replaceAll("(hover: hover)", "(max-width: 0)")
   : name === "phone.css" ? `${text}\n:root { --top: 59px; --bottom: 34px; }\n.playing { --bottom: 21px; --notch: 59px; }\n` : text);
 const FAKE_APP = `<script src="/finger.js"></script><script>window.webkit = { messageHandlers: {
+  mal: {},
   save: { postMessage: (body) => { const r = new XMLHttpRequest(); r.open("POST", "/save"); r.send(JSON.stringify(body)); } },
   player: { postMessage: (on) => parent.turn?.(on) },
   log: { postMessage: (text) => console.log(text) } } };</script>`;

@@ -76,6 +76,22 @@ jobs:
           # What is on the site is told at once, what is not is put off for an hour, and the rest comes at its time.
           grep -qF 'shown: ["Found, episode 5", "On time, episode 5"]' "$log"
           grep -qE 'set: \["Not there, episode 5 in 3(599|600)s", "Soon' "$log"
+      - name: Come back from the sign-in of MyAnimeList
+        run: |
+          id=$(xcrun simctl list devices booted -j | jq -r '[.devices[][]][0].udid')
+          app=io.github.rafaelchipitelli.anichip
+          data="$(xcrun simctl get_app_container "$id" $app data)"
+          xcrun simctl terminate "$id" $app || true
+          rm -f "$data/Documents/log.txt"
+          # With a Client ID, and a sign-in that was not started there, which has to be refused.
+          echo '{"client":"test"}' > "$data/Library/Application Support/anichip/mal.json"
+          xcrun simctl launch "$id" $app -test mal
+          sleep 8
+          xcrun simctl openurl "$id" 'anichip://mal?code=x&state=wrong'
+          for _ in $(seq 20); do grep -q 'api/mal' "$data/Documents/log.txt" 2> /dev/null && break; sleep 1; done
+          xcrun simctl io "$id" screenshot shots/mal.png
+          cat "$data/Documents/log.txt"
+          grep -q 'api/mal: Error: This sign-in was not started here' "$data/Documents/log.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots, retention-days: 1 }

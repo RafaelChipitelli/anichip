@@ -1185,6 +1185,46 @@ async function renderSync() {
   }
 }
 
+// Each episode watched goes to the person's list on MyAnimeList: see mal.mjs.
+const showMal = ({ on, error, url }) => {
+  const line = document.querySelector('#settings a[href="#/mal"]');
+  line.hidden = !on && !url; // only who has a Client ID sees it
+  line.lastChild.textContent = !on ? "Off" : error ? "Needs attention" : "On";
+};
+async function renderMal() {
+  const here = location.hash;
+  let shown = null;
+  // Again and again, because the sign-in ends outside this page.
+  for (let first = true; first || location.hash === here; first = false) {
+    const state = await api("/api/mal").catch((err) => { if (first) throw err; });
+    if (location.hash !== here) return;
+    if (state && JSON.stringify(state) !== shown) {
+      shown = JSON.stringify(state);
+      draw(state);
+    }
+    await wait(2000);
+  }
+  function draw({ on, user, last, error, url }) {
+    showMal({ on, error });
+    const link = (props, text) => el("a", { target: "_blank", rel: "noopener", ...props }, text);
+    const when = (at) => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const off = button("", "Sign out", async () => {
+      off.disabled = true;
+      await api("/api/mal", { method: "DELETE" }).then(draw, notifyError);
+    }, "Sign out on this device");
+    view.className = "";
+    view.replaceChildren(el("div", { className: "head" }, el("h1", { textContent: "MyAnimeList" })), el("section", { className: "panel sync" }, ...(on ? [
+      el("p", {}, "The episodes you finish are added to the list of ", link({ href: `https://myanimelist.net/animelist/${user}` }, user), "."),
+      el("p", { className: `status${error ? " error" : ""}`, textContent: error ?? (last ? `Last added: ${last.title}, episode ${last.ep}, ${when(last.at)}.` : "Nothing added yet.") }),
+      el("div", { className: "row" }, off),
+    ] : [
+      el("p", { textContent: "Sign in once, and each episode you finish here is added to your list within a minute. A show is marked as completed when you finish its last one." }),
+      el("p", { className: "status", textContent: "It starts with the next episode you watch. Your list only moves forward: nothing is ever removed from it." }),
+      el("div", { className: "row" }, link({ href: url, className: "button primary" }, "Sign in with MyAnimeList")),
+    ])));
+  }
+}
+
 async function renderImport() {
   view.replaceChildren(el("h1", { textContent: "Import" }), el("p", { className: "status", textContent: "Reading MyAnimeList and ani-cli..." }));
   const here = location.hash;
@@ -1521,6 +1561,7 @@ function route(from) {
   if (parts[0] === "import") return renderImport().catch(fail);
   if (parts[0] === "stats") return renderStats().catch(fail);
   if (parts[0] === "sync") return renderSync().catch(fail);
+  if (parts[0] === "mal") return renderMal().catch(fail);
   if (parts[0] === "status") return renderStatus().catch(fail);
   return renderHome().catch(fail);
 }
@@ -1578,6 +1619,7 @@ window.addEventListener("hashchange", () => {
 // brings the window to the front would hit a page being replaced and do nothing.
 window.addEventListener("focus", () => { if (ABOUT_HISTORY.test(location.hash)) catchUp(); });
 api("/api/sync").then(showSync, () => {});
+api("/api/mal").then(showMal, () => {});
 readHealth();
 setInterval(checkAgain, 60000);
 api("/api/progress").then(shelve, () => {}); // for the stars and menus of the pages that do not ask for it

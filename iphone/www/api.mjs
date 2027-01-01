@@ -1,5 +1,6 @@
 // The part of server.mjs the page needs, answered inside the app.
 import { allTags, backdrops, browse, extras, favorite, favorites, forget, latest, library, links, mark, recommended, restore, savedShow, searchShows, show, unmark } from "./library.mjs";
+import { malState, signIn, signOut } from "./mal.mjs";
 import { progress } from "./mpv.mjs";
 import { dubbedShows } from "./provider.mjs";
 import { explain, status, test } from "./status.mjs";
@@ -14,6 +15,7 @@ export { pick } from "./subtitles.mjs";
 export { explain };
 export { renew } from "./cache.mjs";
 export { syncChanges } from "./sync.mjs";
+export { tellMal } from "./mal.mjs";
 
 const shelf = (shows) => ({ mpv: true, canImport: false, shows, favorites });
 const here = (s) => ({ ...s, reason: s.reason?.replace("This computer", "This iPhone") ?? null });
@@ -33,6 +35,14 @@ const ROUTES = {
     if (method === "POST") await (key ? startSync(key) : sync());
     if (method === "DELETE") stopSync();
     return syncState();
+  },
+  // POST ends the sign-in, with the address MyAnimeList opened the app by (App.swift).
+  // An App.swift from before 0.14 cannot be opened that way, so its person signs in on the PC only.
+  mal: async (_, method, __, address) => {
+    if (!window.webkit?.messageHandlers.mal) return { on: false, url: null };
+    if (method === "POST") await signIn(address);
+    if (method === "DELETE") signOut();
+    return malState("anichip://mal");
   },
   status: async (q, method) => (method === "POST" ? here(await test(q.key, true)) : status().filter((s) => s.key !== "github").map(here)),
   links: (q) => links(Number(q.malId), q.title),

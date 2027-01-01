@@ -160,7 +160,7 @@ button, .button {
 button:hover:not(:disabled), .button:hover { background: var(--fill-3); }
 button:active:not(:disabled), .button:active, .poster:active { opacity: .6; }
 button:disabled { opacity: .4; pointer-events: none; } /* the right button must reach what is behind */
-button.primary { border-color: transparent; background: var(--text); color: var(--bg); }
+button.primary, a.button.primary { border-color: transparent; background: var(--text); color: var(--bg); }
 button.primary:hover:not(:disabled) { background: #fff; }
 button.wide { width: 100%; margin-bottom: 8px; }
 #view .panel > button.wide { margin: 16px 0 0; border-radius: 8px; font-size: 13px; }

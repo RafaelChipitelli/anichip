@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { favorites, saveFavorites } from "./library.mjs";
+import { malClient, useClient } from "./mal.mjs";
 import { persist, progress, write } from "./mpv.mjs";
 import { DATA } from "./paths.mjs";
 
@@ -26,6 +27,7 @@ const mine = () => ({
   shows: Object.fromEntries(Object.entries(progress).map(([id, { title, malId = null, last, updatedAt, eps }]) => [id,
     { title, malId, last, updatedAt, eps: Object.fromEntries(Object.entries(eps).map(([ep, { time, duration, done }]) => [ep, { time, duration, done: Boolean(done) }])) }])),
   favorites: favorites.map(({ malId = null, id = null, title }) => ({ malId, id, title })),
+  ...(malClient() && { malClient: malClient() }), // see mal.mjs
 });
 
 // One value as it was, as it is here and as it is there. `both` settles a change on the two sides.
@@ -54,7 +56,8 @@ export function merge(base, here, there) {
     ...b.filter((f) => !has(a, f) && !has(base.favorites, f)),
     ...a.filter((f) => has(b, f) || !has(base.favorites, f)),
   ]);
-  return { shows, favorites: list };
+  const client = here.malClient ?? there.malClient;
+  return { shows, favorites: list, ...(client && { malClient: client }) };
 }
 
 // Puts the merged history in the objects the rest of anichip uses.
@@ -68,6 +71,7 @@ function apply(all) {
     progress[id] = { ...progress[id], ...rest, ...(malId && { malId }) };
   }
   persist();
+  if (all.malClient && !malClient()) useClient(all.malClient);
   const old = new Map(favorites.map((f) => [keyOf(f), f]));
   favorites.splice(0, favorites.length, ...all.favorites.map((f) => old.get(keyOf(f)) ?? { ...f }));
   saveFavorites();

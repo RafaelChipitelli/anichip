@@ -11,6 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { extname, join } from "node:path";
 import { allTags, backdrops, browse, canImport, extras, favorite, favorites, forget, importOptions, importShows, latest, library, links, mark, recommended, restore, savedShow, searchShows, show, warm, unmark } from "./library.mjs";
+import { malState, signIn, signOut, tellMal } from "./mal.mjs";
 import { getReady, isPlaying, play, progress } from "./mpv.mjs";
 import { DATA, ROOT } from "./paths.mjs";
 import { explain, status, test } from "./status.mjs";
@@ -144,6 +145,12 @@ async function handle(req, res) {
     return send(res, 302, "", "text/plain", { ...SESSION_COOKIE, Location: "/" });
   }
 
+  // MyAnimeList sends the browser here after the sign-in, which mal.mjs knows to be the one started here.
+  if (path === "/mal" && isThisComputer(req)) {
+    const text = await signIn(url.href).then(() => "Signed in to MyAnimeList. You can close this tab and go back to anichip.", (err) => err.message);
+    return send(res, 200, text);
+  }
+
   // Media routes are authorized by their signed token, so native players need no cookie.
   if (path.startsWith("/m/") || path.startsWith("/s/") || path.startsWith("/g/")) {
     const payload = readToken(path.slice(3));
@@ -237,6 +244,10 @@ async function handle(req, res) {
     if (req.method === "DELETE") stopSync();
     return json(res, syncState());
   }
+  if (path === "/api/mal" && isThisComputer(req)) {
+    if (req.method === "DELETE") signOut();
+    return json(res, malState(`http://localhost:${PORT}/mal`));
+  }
   // With `now` it is what is saved, at once. Without, the newest: it may wait for the other devices and AniList.
   if (path === "/api/library") {
     const mpv = isThisComputer(req);
@@ -299,6 +310,7 @@ createServer((req, res) => {
   syncFirst();
   library(); // ready, most times, when the window asks
   setInterval(syncChanges, 60 * 1000);
+  setInterval(tellMal, 30 * 1000);
   console.log(`anichip listening on ${HOST}:${PORT}`);
   console.log("Open one of these once on the phone to log in (keep it private):");
   for (const h of hosts) console.log(`  http://${h}:${PORT}/login?key=${SECRET}`);
