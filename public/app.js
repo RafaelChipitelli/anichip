@@ -47,6 +47,8 @@ function premiere({ year, month, day }) {
   if (!day) return `Premieres in ${new Date(year, month - 1).toLocaleDateString("en-US", { month: "long" })}`;
   return `Premieres ${dayMonth(new Date(year, month - 1, day))}`;
 }
+// "2026-10-06" to "Oct 6, 2026".
+const shortDate = (date) => new Date(`${date}T00:00`).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 const countEpisodes = (n) => `${n} episode${n === 1 ? "" : "s"}`;
 
 // Line icons, 24 by 24.
@@ -85,7 +87,7 @@ function seasonPoster({ malId, meta }, rank) {
   const note = meta.out === 0 ? premiere(meta.start)
     : meta.movie ? `Movie, ${meta.start.year}`
     : meta.next ? `Episode ${meta.next.episode} on ${airDate(meta.next)}`
-    : meta.total ? countEpisodes(meta.total) : "";
+    : [meta.total && countEpisodes(meta.total), (meta.season ?? meta.start)?.year].filter(Boolean).join(" · ");
   return poster(`#/show/${malId}`, meta.title, meta.cover, note, rank);
 }
 
@@ -382,12 +384,33 @@ function notify(text, stay) {
   if (!stay) toastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
 }
 
+// The subtitle language, one choice for every show, kept on each device.
+const LANGUAGES = ["English", "Portuguese (Brazil)", "Portuguese (Portugal)", "Spanish (Latin America)", "Spanish (Spain)",
+  "French", "German", "Italian", "Arabic", "Chinese (Simplified)", "Chinese (Traditional)", "Indonesian", "Japanese",
+  "Korean", "Malay", "Polish", "Russian", "Thai", "Turkish", "Vietnamese"];
+const subsBox = document.getElementById("subs");
+subsBox.append(...LANGUAGES.map((lang) => el("option", { value: lang, textContent: lang })));
+subsBox.value = localStorage.getItem("subtitles") ?? "English";
+if (!subsBox.value) subsBox.value = "English";
+subsBox.addEventListener("change", () => {
+  localStorage.setItem("subtitles", subsBox.value);
+  if (location.hash.startsWith("#/watch/")) return route(view.querySelector("video")?.currentTime);
+  notify(`Episodes will open with ${subsBox.value} subtitles.`);
+});
+// What to say when an episode does not have the chosen language, or null.
+function missingSubtitles(lang) {
+  const base = (name) => name?.split(" (")[0];
+  if (lang === subsBox.value || (!lang && subsBox.value === "English")) return null;
+  if (base(lang) === base(subsBox.value)) return `Only ${lang} subtitles for this episode.`;
+  return `No ${base(subsBox.value)} subtitles for this episode${lang ? `, so they are in ${lang}` : ""}.`;
+}
+
 // Opens an episode in mpv on the computer.
 async function playInMpv(id, title, { ep, epId }) {
   notify(`Opening episode ${ep}...`, true);
   try {
-    const { start } = await api(`/api/play?${new URLSearchParams({ id, title, ep, epId })}`, { method: "POST" });
-    notify(`Playing episode ${ep} in mpv${start ? ` from ${clock(start)}` : ""}.`);
+    const { start, lang } = await api(`/api/play?${new URLSearchParams({ id, title, ep, epId, lang: subsBox.value })}`, { method: "POST" });
+    notify(missingSubtitles(lang) ?? `Playing episode ${ep} in mpv${start ? ` from ${clock(start)}` : ""}.`);
   } catch (err) {
     notify(err.message);
   }
@@ -442,22 +465,37 @@ function hero(show, line, next, ...actions) {
     ...(watched ? [stat("Watched", String(watched), ...(meta?.total ? [el("i", { textContent: ` / ${meta.total}` })] : []))] : []),
     ...(meta?.next ? [stat(`Episode ${meta.next.episode}`, airsText(meta.next).replace("Airs ", "").replace(/^./, (x) => x.toUpperCase()))] : []),
   ];
+  const pill = (text, filter) => el("a", { href: browseHash({ year: "any", season: "any", tags: [], ...filter }), textContent: text });
+  const year = meta?.season?.year ?? meta?.start?.year;
+  const season = meta?.season?.season;
+  const pills = [
+    ...(year ? [pill(season ? `${capital(season)} ${year}` : String(year), { year, ...(season && { season }) })] : []),
+    ...(meta?.genres ?? []).slice(0, 4).map((g) => pill(g, { tags: [g] })),
+  ];
   return tinted(el("div", { className: "hero" },
     ...(art && !show.noArt ? [el("img", { className: meta.banner ? "art" : "art blur", src: art, alt: "" })] : []),
     el("div", { className: "who" }, cover(show, "cover"),
       el("div", {}, el("h1", { textContent: show.title }),
-        ...(meta?.genres?.length ? [el("div", { className: "pills" }, ...meta.genres.slice(0, 4).map((g) => el("a", { href: browseHash({ year: "any", season: "any", tags: [g] }), textContent: g })))] : []),
+        ...(pills.length ? [el("div", { className: "pills" }, ...pills)] : []),
         el("p", { textContent: line }), ...(actions.length ? [el("div", { className: "row" }, ...actions)] : [])),
       ...(stats.length ? [el("div", { className: "stats" }, ...stats)] : [])),
     ...(next?.time ? [bar(next)] : [])), meta);
 }
 // The top of the home: one banner after the other, each with its own art changing behind it.
-// slides: [{ show, node }], where node is the hero() of the show.
+// slides: [{ show, node }], where node is the hero() of the show. `more` is a promise of others,
+// which join at the end.
 const ART_TIME = 40000;
-function stage(slides) {
+function stage(slides, more) {
   const box = el("div", { className: "stage" }, ...slides.map((s) => s.node));
-  const dots = slides.map((s, i) => button("dot", s.show.title, () => { go(i); restart(); }));
-  if (dots.length > 1) box.append(el("div", { className: "dots" }, ...dots));
+  let dots = [];
+  // The whole left and right sides go back and forward, not only their arrows.
+  const turn = (by) => { go((on + by + slides.length) % slides.length); restart(); };
+  const sides = [button("side left", "Previous show", () => turn(-1), icon("left")), button("side right", "Next show", () => turn(1), icon("right"))];
+  function drawDots() {
+    dots = slides.map((s, i) => button("dot", s.show.title, () => { go(i); restart(); }));
+    box.querySelector(".dots")?.remove();
+    if (dots.length > 1) box.append(...sides, el("div", { className: "dots" }, ...dots));
+  }
 
   const load = (s) => (s.arts ??= api(`/api/backdrops?malId=${s.show.malId}`).catch(() => []).then((arts) => {
     const { banner, cover: poster } = s.show.meta ?? {};
@@ -483,50 +521,77 @@ function stage(slides) {
   }
 
   let on = -1;
-  let shown = 0; // arts since this show came
   function go(i) {
+    const last = slides[on];
     on = i;
-    shown = 1;
+    // Out of sight, the show that left gets another art for its next turn.
+    if (last && last !== slides[i]) setTimeout(() => { if (slides[on] !== last) change(last); }, 1000);
+    light();
+    if (!slides[i].node.querySelector(".art")) change(slides[i]);
+    for (const by of [1, slides.length - 1]) { // the ones on each side, ready when their turn comes
+      const near = slides[(i + by) % slides.length];
+      if (near !== slides[i] && !near.node.querySelector(".art")) change(near);
+    }
+  }
+  function light() {
+    const i = on;
     slides.forEach((s, n) => { s.node.classList.toggle("on", n === i); s.node.inert = n !== i; });
     dots.forEach((d, n) => d.classList.toggle("on", n === i));
-    if (!slides[i].node.querySelector(".art")) change(slides[i]);
-    const next = slides[(i + 1) % slides.length];
-    if (next !== slides[i] && !next.node.querySelector(".art")) change(next); // ready when its turn comes
   }
-  async function tick() {
+  function tick() {
     if (!box.isConnected) return clearInterval(timer);
     if (document.hidden) return;
     const s = slides[on];
-    const { length } = await load(s);
     // Someone about to press a button must not find another show under the mouse.
     const busy = s.node.querySelector(".who").matches(":hover, :focus-within");
-    if (slides.length > 1 && !busy && shown >= Math.min(2, length)) return go((on + 1) % slides.length);
-    shown++;
-    change(s);
+    if (slides.length > 1 && !busy) go((on + 1) % slides.length);
+    else change(s);
   }
   let timer;
   const restart = () => {
     clearInterval(timer);
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) timer = setInterval(tick, ART_TIME);
   };
+  drawDots();
   go(0);
   restart();
+  more?.then((extra) => {
+    if (!extra.length || !box.isConnected) return;
+    slides.push(...extra);
+    box.append(...extra.map((s) => s.node));
+    drawDots();
+    light();
+    if (!slides[on + 1]?.node.querySelector(".art") && slides[on + 1]) change(slides[on + 1]);
+  });
   return box;
 }
-// With nothing to continue, the top is for what everybody is watching these days.
-async function popularSlides() {
+// A show the person does not watch yet, with the reason why it is there.
+function newSlide({ malId, meta }, reason) {
+  const show = { malId, meta, title: meta.title, eps: {} };
+  const facts = [reason, meta.total && !meta.movie ? countEpisodes(meta.total) : ""].filter(Boolean).join(" · ");
+  const open = button("primary", `See ${meta.title}`, () => { location.hash = `#/show/${malId}`; }, icon("play"), meta.movie ? "See movie" : "See episodes");
+  return { show, node: hero({ ...show, noArt: true }, facts, null, open) };
+}
+const sameShow = (a, b) => a.malId === b.malId || a.title.startsWith(b.title) || b.title.startsWith(a.title); // or a season of it
+// What everybody is watching these days, without the shows in `known` ([{ malId, title }]).
+async function popularSlides(count, known = []) {
   const { shows } = await api(`/api/browse?${new URLSearchParams({ trending: true, page: 1 })}`);
   const top = [];
-  for (const s of shows) { // one season of each
-    if (!top.some((t) => s.meta.title.startsWith(t.meta.title) || t.meta.title.startsWith(s.meta.title))) top.push(s);
-    if (top.length === 5) break;
+  for (const { malId, meta } of shows) { // one season of each
+    const show = { malId, meta, title: meta.title };
+    if (!top.some((t) => sameShow(t, show))) top.push(show);
   }
-  return top.map(({ malId, meta }, i) => {
-    const show = { malId, meta, title: meta.title, eps: {} };
-    const facts = [`#${i + 1} popular right now`, meta.total && !meta.movie ? countEpisodes(meta.total) : ""].filter(Boolean).join(", ");
-    const open = button("primary", `See ${meta.title}`, () => { location.hash = `#/show/${malId}`; }, icon("play"), meta.movie ? "See movie" : "See episodes");
-    return { show, node: hero({ ...show, noArt: true }, facts, null, open) };
-  });
+  return top.map((show, i) => ({ show, rank: i + 1 })).filter(({ show }) => !known.some((k) => sameShow(k, show)))
+    .slice(0, count).map(({ show, rank }) => newSlide(show, `#${rank} popular right now`));
+}
+// What comes after the shows being watched: some like them and some popular, in turns.
+async function discoverSlides(shows, count) {
+  const known = Object.values(shows).map(({ malId, title }) => ({ malId, title }));
+  const alike = (await api("/api/recommended").catch(() => [])).slice(0, count - 2);
+  known.push(...alike.map(({ malId, meta }) => ({ malId, title: meta.title })));
+  const popular = await popularSlides(count - alike.length, known).catch(() => []);
+  const like = alike.map((s) => newSlide(s, `Because you watch ${s.because}`));
+  return Array.from({ length: count }, (_, i) => [like[i], popular[i]]).flat().filter(Boolean);
 }
 
 function playButton(id, show, next) {
@@ -572,21 +637,22 @@ async function renderHome() {
       .map(([id, show]) => [id, show, upNext(show)])
       .filter(([, show, next]) => next || show.meta?.next)
       .sort((a, b) => b[1].updatedAt - a[1].updatedAt);
-    // The top takes turns between the last three. Then all of them stay in the list too, to be
-    // found without waiting for their turn.
-    const slides = watching.slice(0, 3).map(([id, show, next]) => {
+    // The top takes turns between the last two and new ones to discover. All of them stay in the
+    // list too, to be found without waiting for their turn.
+    const slides = watching.slice(0, 2).map(([id, show, next]) => {
       const line = next ? `${episodeOf(next, show.meta)}, ${progressText(next)}` : `Up to date. Episode ${show.meta.next.episode}: ${airsText(show.meta.next)}`;
       return { show, node: hero({ ...show, noArt: true }, line, next, ...(next ? [playButton(id, show, next)] : []), el("a", { href: `#/anime/${id}`, textContent: "All episodes", className: "button" })) };
     });
-    const rest = watching.length > 1 ? [...watching] : [];
+    const rest = [...watching];
     rest.sort((a, b) => airsAt(a) - airsAt(b));
     const top = [];
+    const more = slides.length ? discoverSlides(shows, 6 - slides.length) : null;
     if (!slides.length) {
       if (!view.children.length) view.append(skeleton());
-      slides.push(...await popularSlides().catch(() => []));
+      slides.push(...await popularSlides(5).catch(() => []));
       if (location.hash !== here) return;
     }
-    if (slides.length) top.push(stage(slides));
+    if (slides.length) top.push(stage(slides, more));
     if (rest.length || !slides.length) {
       top.push(el("section", { className: "panel" }, el("div", { className: "head" }, heading("clock", "Continue watching", rest.length)),
         rest.length ? el("div", { className: "cards" }, ...rest.map(showCard)) : el("p", { className: "status", textContent: "Nothing to continue. Search for a show to start." })));
@@ -672,7 +738,7 @@ async function renderShow(query) {
   }
   const show = { last: null, eps: {}, ...shows[id], title, meta };
   const next = mpv && list.length ? upNext(show) : null;
-  const facts = [meta?.studio, meta?.start?.year, meta?.total && countEpisodes(meta.total)].filter(Boolean).join(" · ");
+  const facts = [meta?.studio, meta?.total && countEpisodes(meta.total)].filter(Boolean).join(" · ");
   const state = meta?.out === 0 ? premiere(meta.start) : !list.length ? "Not matched automatically." : mpv && !next ? "You are up to date." : null;
 
   const grid = el("div", { className: "episodes wide" });
@@ -707,11 +773,16 @@ async function renderShow(query) {
   }
   if (!opened.extras) return;
   const { episodes, similar: like } = opened.extras;
+  const today = new Date().toLocaleDateString("sv"); // as 2026-10-06
   for (const tile of document.querySelectorAll(".tile")) {
     const info = episodes[tile.querySelector("b").textContent];
     const image = info?.image ?? meta?.banner ?? meta?.cover;
     if (image) tile.querySelector(".thumb").replaceChildren(el("img", { src: image, alt: "", loading: "lazy" }));
     if (info?.title) tile.querySelector("em").textContent = info.title;
+    if (!info?.date) continue;
+    const coming = tile.querySelector(".play").disabled;
+    if (!coming) tile.querySelector("time").textContent = shortDate(info.date);
+    else if (info.date >= today) tile.querySelector("small").textContent = `Airs ${shortDate(info.date)}`;
   }
   if (like.length) {
     similar.hidden = false;
@@ -719,9 +790,9 @@ async function renderShow(query) {
   }
 }
 
-// The picture and the title are filled in later, by the number.
+// The picture, the title and the date are filled in later, by the number.
 const tileParts = (ep, note) => [el("div", { className: "thumb" }),
-  el("div", { className: "text" }, el("b", { textContent: ep }), el("em"), el("small", { textContent: note }))];
+  el("div", { className: "text" }, el("b", { textContent: ep }), el("em"), el("div", { className: "when" }, el("time"), el("small", { textContent: note })))];
 
 function episodeTile(id, title, { ep, epId }, { eps }, next) {
   const rec = eps[ep];
@@ -797,7 +868,7 @@ async function enterFullscreen(player) {
   await screen.orientation?.lock?.("landscape").catch(() => {});
 }
 
-async function renderWatch(id, ep) {
+async function renderWatch(id, ep, from) {
   const title = titles[id] ?? id;
   const video = el("video", { controls: true, playsInline: true, autoplay: true });
   const player = el("div", { className: "player" }, video);
@@ -807,14 +878,16 @@ async function renderWatch(id, ep) {
     const eps = await getEpisodes(id);
     const index = eps.findIndex((e) => e.ep === ep);
     if (index < 0) throw new Error(`Episode ${ep} not found.`);
-    const src = await api(`/api/source?epId=${eps[index].epId}&title=${encodeURIComponent(title)}`);
+    const src = await api(`/api/source?epId=${eps[index].epId}&title=${encodeURIComponent(title)}&lang=${encodeURIComponent(subsBox.value)}`);
+    const missing = missingSubtitles(src.lang);
+    if (missing) notify(missing);
 
     const overlay = src.subtitle ? attachSubtitles(player, video, src.subtitle) : null;
     // hls.js everywhere it runs, the iPhone included (iOS 17.1+ through ManagedMediaSource).
     // Safari's native HLS player is only the fallback: it loads this provider's playlists and
     // then fails with error 4 without fetching a single segment.
     if (window.Hls?.isSupported()) {
-      hls = new Hls();
+      hls = new Hls({ startPosition: from ?? -1 });
       hls.on(Hls.Events.ERROR, (_, data) => {
         if (data.fatal) showError(new Error(`Playback error: ${data.details}`));
       });
@@ -826,6 +899,7 @@ async function renderWatch(id, ep) {
         showError(new Error(`Playback error ${e?.code ?? "?"}: ${e?.message || "the player gave no details"}`));
       });
       video.src = src.master;
+      if (from) video.currentTime = from;
     } else {
       throw new Error("This browser cannot play HLS.");
     }
@@ -854,7 +928,7 @@ async function renderWatch(id, ep) {
   }
 }
 
-function route() {
+function route(from) {
   const here = location.hash;
   const fail = (err) => { if (location.hash === here) showError(err); };
   hls?.destroy();
@@ -875,7 +949,7 @@ function route() {
   if (parts[0] === "search" && parts[1]) return renderSearch(parts[1]).catch(fail);
   // The home keeps its class while it loads again, or the page would shrink for a moment.
   if (parts[0]) view.className = "";
-  if (parts[0] === "watch" && parts[1] && parts[2]) return renderWatch(parts[1], parts[2]);
+  if (parts[0] === "watch" && parts[1] && parts[2]) return renderWatch(parts[1], parts[2], from);
   if (parts[0] === "import") return renderImport().catch(fail);
   return renderHome().catch(fail);
 }

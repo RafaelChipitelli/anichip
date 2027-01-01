@@ -2,6 +2,8 @@
 // Ported from the hianime_* functions of ani-cli 5.1.7 (~/scoop/apps/ani-cli/current/ani-cli).
 // When this breaks, update ani-cli first (`scoop update ani-cli`) and diff those functions.
 
+import { byLanguage } from "./subtitles.mjs";
+
 const BASE = "https://hianime.at";
 export const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -92,7 +94,7 @@ export async function malId(id) {
   return found;
 }
 
-// Resolves one episode to { master, referer, subtitle } (subtitle may be null).
+// Resolves one episode to { master, referer, subtitles: [{ lang, src }] }.
 export async function source(epId, mode = "sub") {
   const embed = await embedUrl(epId, mode);
   if (!embed) throw new Error(`No ZokoAnime ${mode} server for episode ${epId}`);
@@ -103,11 +105,5 @@ export async function source(epId, mode = "sub") {
   const json = deobfuscate(blob);
   const master = json.match(/"src":"([^"]*\.m3u8[^"]*)"/)?.[1];
   if (!master) throw new Error("No m3u8 in player config");
-  let subtitle = null;
-  const subs = json.match(/"subtitles":\[(.*?)\]/)?.[1];
-  if (subs) {
-    const def = subs.split("},{").find((s) => s.includes('"default":true'));
-    subtitle = def?.match(/"src":"([^"]*)"/)?.[1] ?? null;
-  }
-  return { master, referer, subtitle };
+  return { master, referer, subtitles: byLanguage(JSON.parse(json).subtitles ?? []) };
 }

@@ -16,7 +16,7 @@ const COMPLETED = 2;
 const DROPPED = 4;
 
 const FIELDS = `idMal format title { english romaji } synonyms coverImage { extraLarge color } genres bannerImage episodes status
-  description averageScore startDate { year month day } studios(isMain: true) { nodes { name } }
+  description averageScore season seasonYear startDate { year month day } studios(isMain: true) { nodes { name } }
   nextAiringEpisode { episode airingAt }`;
 
 async function anilistData(query, variables) {
@@ -51,6 +51,7 @@ const toMeta = (m) => ({
   total: m.episodes,
   next: m.nextAiringEpisode,
   start: m.startDate,
+  season: m.season && m.seasonYear ? { year: m.seasonYear, season: m.season.toLowerCase() } : null,
   studio: m.studios.nodes[0]?.name ?? null,
   score: m.averageScore,
   synopsis: m.description,
@@ -222,34 +223,84 @@ export const backdrops = (mal) => keep(`backdrops ${mal}`, async () => {
   }
 }, 24 * 60 * 60 * 1000);
 
-// What the show page adds once it is open: a picture and the title of each episode, from ani.zip,
+// What the show page adds once it is open: a picture, the title and the date of each episode, from ani.zip,
 // and the shows AniList users recommend to who liked this one. Either may come back empty.
 export async function extras(mal) {
   const orEmpty = (empty) => (err) => {
     console.error(`extras of ${mal}: ${err.message}`);
     return empty;
   };
-  const pictures = keep(`pictures ${mal}`, async () => {
+  const about = keep(`episodes ${mal}`, async () => {
     const list = Object.entries((await aniZip(mal)).episodes ?? {});
-    return Object.fromEntries(list.map(([ep, e]) => [ep, { image: e.image ?? null, title: e.title?.en?.replaceAll("`", "'") ?? null }]));
+    const found = Object.fromEntries(list.map(([ep, e]) => [ep, {
+      image: e.image ?? null, title: e.title?.en?.replaceAll("`", "'") ?? null, date: e.airdate || e.airDate || null }]));
+    if (!Object.values(found).some((e) => e.date)) {
+      const dates = await airDates(mal).catch(orEmpty({}));
+      for (const [ep, date] of Object.entries(dates)) found[ep] = { ...found[ep], date };
+    }
+    return found;
   });
-  const similar = keep(`similar ${mal}`, async () => {
+  return { episodes: await about.catch(orEmpty({})), similar: await similar(mal).catch(orEmpty([])) };
+}
+
+// { episode: "2026-10-06" } by AniList's calendar, which starts around 2016. The days are Japan's, as
+// in ani.zip.
+async function airDates(mal) {
+  const dates = {};
+  for (let page = 1, more = true; more && page <= 4; page++) {
     const [media] = await anilist(
-      `query ($ids: [Int]) { Page { media(idMal_in: $ids, type: ANIME) { genres recommendations(sort: RATING_DESC, perPage: 25) {
-        nodes { rating mediaRecommendation { type isAdult ${FIELDS} } } } } } }`,
-      { ids: [mal] },
+      `query ($ids: [Int], $page: Int) { Page { media(idMal_in: $ids, type: ANIME) {
+        airingSchedule(page: $page, perPage: 50) { pageInfo { hasNextPage } nodes { episode airingAt } } } } }`,
+      { ids: [mal], page },
     );
-    const shows = (media?.recommendations.nodes ?? [])
-      .filter(({ rating, mediaRecommendation: m }) => rating > 0 && m?.idMal && m.type === "ANIME" && !m.isAdult)
-      .slice(0, 12)
-      .map(({ mediaRecommendation: m }) => ({ malId: m.idMal, meta: toMeta(m) }));
-    for (const s of shows) put(s.malId, s.meta);
-    if (shows.length || !media?.genres.length) return shows;
-    // Nobody recommends anything for a show that is not out yet: the popular ones of its genres.
-    const alike = await browse({ tags: media.genres.filter((g) => g !== "Hentai").slice(0, 3) });
-    return alike.shows.filter((s) => s.malId !== mal).slice(0, 12);
-  });
-  return { episodes: await pictures.catch(orEmpty({})), similar: await similar.catch(orEmpty([])) };
+    for (const { episode, airingAt } of media?.airingSchedule.nodes ?? []) {
+      dates[episode] = new Date((airingAt + 9 * 3600) * 1000).toISOString().slice(0, 10);
+    }
+    more = media?.airingSchedule.pageInfo.hasNextPage;
+  }
+  return dates;
+}
+
+const similar = (mal) => keep(`similar ${mal}`, async () => {
+  const [media] = await anilist(
+    `query ($ids: [Int]) { Page { media(idMal_in: $ids, type: ANIME) { genres recommendations(sort: RATING_DESC, perPage: 25) {
+      nodes { rating mediaRecommendation { type isAdult ${FIELDS} } } } } } }`,
+    { ids: [mal] },
+  );
+  const shows = (media?.recommendations.nodes ?? [])
+    .filter(({ rating, mediaRecommendation: m }) => rating > 0 && m?.idMal && m.type === "ANIME" && !m.isAdult)
+    .slice(0, 12)
+    .map(({ mediaRecommendation: m }) => ({ malId: m.idMal, meta: toMeta(m) }));
+  for (const s of shows) put(s.malId, s.meta);
+  if (shows.length || !media?.genres.length) return shows;
+  // Nobody recommends anything for a show that is not out yet: the popular ones of its genres.
+  const alike = await browse({ tags: media.genres.filter((g) => g !== "Hentai").slice(0, 3) });
+  return alike.shows.filter((s) => s.malId !== mal).slice(0, 12);
+});
+
+// Up to three shows like the last ones watched, none of them already in the list:
+// [{ malId, meta, because }], with the title that each came from. They change every day.
+export async function recommended() {
+  const mine = Object.values(progress).filter((s) => s.malId).sort((a, b) => b.updatedAt - a.updatedAt);
+  const sources = await Promise.all(mine.slice(0, 5).map(async ({ malId: mal, title }) => {
+    const shows = await similar(mal).catch((err) => { console.error(`similar to ${mal}: ${err.message}`); return []; });
+    return { title, shows };
+  }));
+  const taken = mine.map((s) => ({ malId: s.malId, titles: [s.title, s.meta?.title].filter(Boolean) }));
+  const isNew = ({ malId: mal, meta }) => meta.out !== 0 && !taken.some((t) => t.malId === mal
+    || t.titles.some((name) => name.startsWith(meta.title) || meta.title.startsWith(name))); // another season
+  const day = Math.floor(Date.now() / 86400000);
+  const found = [];
+  for (let round = 0; round < 3; round++) {
+    for (const { title, shows } of sources) {
+      const best = shows.filter(isNew).slice(0, 6);
+      if (!best.length || found.length === 3) continue;
+      const s = best[day % best.length];
+      found.push({ ...s, because: title });
+      taken.push({ malId: s.malId, titles: [s.meta.title] });
+    }
+  }
+  return found;
 }
 
 // Marks episodes as watched up to and including `ep`, or, with done false, takes the mark off

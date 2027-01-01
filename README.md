@@ -26,7 +26,7 @@ Free and open source: use it, change it, share it.
 ## How to use it
 
 1. **Find a show.** Search by name, or look through **Latest**, **Popular** and **Season**.
-2. **Click an episode.** The video opens in its own window after a few seconds, with English subtitles.
+2. **Click an episode.** The video opens in its own window after a few seconds, with subtitles.
 3. **Close it whenever you want.** Next time, **Continue** opens the same episode at the same minute.
 
 An episode counts as watched once you have seen 80% of it. To mark one by hand, click the circle on its picture; the episodes before it are marked too.
@@ -34,6 +34,12 @@ An episode counts as watched once you have seen 80% of it. To mark one by hand, 
 ![Episodes of a show, with the watched ones marked](images/episodes.jpg)
 
 ![Browsing a season by year and tags](images/season.jpg)
+
+### Subtitles in your language
+
+Choose the language in **Subtitles**, at the top of the app. It applies to every show. To change it during an episode, press `J` in the video window.
+
+Not every episode has every language. Most new shows have many, older ones may have only English. When yours is missing, the episode opens in English and the app tells you.
 
 ### Keys in the video window
 
@@ -44,6 +50,7 @@ An episode counts as watched once you have seen 80% of it. To mark one by hand, 
 | `←` `→` | Back or forward 5 seconds |
 | `↓` `↑` | Back or forward 1 minute |
 | `9` `0` | Volume down or up |
+| `J` | Next subtitle language |
 | `V` | Hide or show subtitles |
 | `Q` | Close and save your place |
 
@@ -164,6 +171,7 @@ terminal), and Safari in HTTPS-Only mode refuses it.
   foreign `Origin`, so the browser cannot fetch either directly. Proxy URLs carry an HMAC
   signature, so the proxy only fetches what the server handed out. Video passes through the
   server: about 1 GB per 25-minute episode at 1080p.
+- `subtitles.mjs` sorts the subtitles of an episode by language and picks the chosen one.
 - `mpv.mjs` is for the computer the server runs on: there, clicking an episode opens it in mpv
   (which must be on the PATH) at the best quality. The position is saved to
   `.data/progress.json` every 5 seconds and when mpv closes; the next click resumes there. An
@@ -177,10 +185,10 @@ terminal), and Safari in HTTPS-Only mode refuses it.
   the provider by title and confirms it by MyAnimeList id; when that fails, the page links to the
   search. Marking an episode as watched marks the ones before it too, and unmarking it also
   unmarks the ones after it.
-- A show's page gets the picture and title of each episode from ani.zip, and "More like this" from
+- A show's page gets the picture, title and date of each episode from ani.zip, and "More like this" from
   AniList's recommendations (or, before a show is out, the popular ones of its genres).
-- The top of the home takes turns between the last three shows being watched, or the five most popular
-  ones when there are none. Its art is the promotional kind, from the page TheTVDB has for the series.
+- The top of the home takes turns between the last two shows being watched, some that AniList users
+  recommend to who likes them, and some popular ones; or the five most popular with nothing being watched. Its art is the promotional kind, from the page TheTVDB has for the series.
 - What AniList and ani.zip answer is saved in `.data/cache.json` (`cache.mjs`): pages show the saved
   answer at once and a newer one is fetched behind it. The server also fetches the tabs' lists
   before they are opened, because AniList takes only 30 requests a minute.

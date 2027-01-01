@@ -10,9 +10,10 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { extname, join } from "node:path";
-import { allTags, backdrops, browse, canImport, extras, importOptions, importShows, latest, library, mark, searchShows, show, warm } from "./library.mjs";
+import { allTags, backdrops, browse, canImport, extras, importOptions, importShows, latest, library, mark, recommended, searchShows, show, warm } from "./library.mjs";
 import { play, progress } from "./mpv.mjs";
 import { DATA, ROOT } from "./paths.mjs";
+import { pick } from "./subtitles.mjs";
 import { check, update } from "./update.mjs";
 import { UA, episodes, fetchText, source } from "./provider.mjs";
 
@@ -164,16 +165,19 @@ async function handle(req, res) {
   if (path === "/api/search") return json(res, await searchShows(url.searchParams.get("q") ?? ""));
   if (path === "/api/episodes") return json(res, await episodes(url.searchParams.get("id") ?? ""));
   if (path === "/api/source") {
-    const { master, referer, subtitle } = await source(url.searchParams.get("epId") ?? "");
+    const { master, referer, subtitles } = await source(url.searchParams.get("epId") ?? "");
+    const subtitle = pick(subtitles, url.searchParams.get("lang") ?? undefined);
     const line = SUBTITLE_LINES[url.searchParams.get("title") ?? ""] ?? null;
     return json(res, {
       master: `/m/${signToken({ u: master, r: referer })}`,
-      subtitle: subtitle && `/s/${signToken({ u: subtitle, r: referer, line })}`,
+      subtitle: subtitle && `/s/${signToken({ u: subtitle.src, r: referer, line })}`,
+      lang: subtitle?.lang ?? null,
     });
   }
 
   if (path === "/api/progress") return json(res, { mpv: isThisComputer(req), shows: progress });
   if (path === "/api/extras") return json(res, await extras(Number(url.searchParams.get("malId"))));
+  if (path === "/api/recommended") return json(res, isThisComputer(req) ? await recommended() : []);
   if (path === "/api/backdrops") return json(res, await backdrops(Number(url.searchParams.get("malId"))));
   if (path === "/api/latest") {
     const days = Number(url.searchParams.get("days"));
@@ -206,8 +210,8 @@ async function handle(req, res) {
   }
   if (path === "/api/play" && req.method === "POST") {
     if (!isThisComputer(req)) return send(res, 403, "mpv only opens from the computer itself.");
-    const { id, title, ep, epId } = Object.fromEntries(url.searchParams);
-    return json(res, await play(id, title, ep, epId));
+    const { id, title, ep, epId, lang } = Object.fromEntries(url.searchParams);
+    return json(res, await play(id, title, ep, epId, lang));
   }
 
   const file = STATIC[path];

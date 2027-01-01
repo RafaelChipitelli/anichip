@@ -1,11 +1,12 @@
 // Plays episodes in mpv on this computer and remembers where each one stopped.
 // mpv reports its position over a JSON IPC named pipe (Windows).
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { DATA, MPV } from "./paths.mjs";
 import { fetchText, source } from "./provider.mjs";
+import { pick } from "./subtitles.mjs";
 
 const FILE = join(DATA, "progress.json");
 const DONE_AT = 0.8; // an episode counts as watched from this part of it on
@@ -50,6 +51,26 @@ async function bestStream(master, referer) {
   return { video: video ?? master, audio };
 }
 
+const SUBS = join(DATA, "subs");
+// Saves the subtitles as "<language>.vtt", which is the name mpv lists them by, and returns the
+// files with the chosen one first. The others only make it if they arrive soon.
+async function saveSubtitles(subtitles, chosen, referer) {
+  const texts = await Promise.all(subtitles.map(({ src }) => Promise.race([
+    fetchText(src, referer, false).catch(() => null),
+    ...(src === chosen.src ? [] : [new Promise((resolve) => setTimeout(resolve, 3000, null))]),
+  ])));
+  rmSync(SUBS, { recursive: true, force: true });
+  mkdirSync(SUBS, { recursive: true });
+  const files = [];
+  subtitles.forEach(({ lang, src }, i) => {
+    const file = join(SUBS, `${lang.replace(/[^\w ()-]/g, "")}.vtt`);
+    if (texts[i]) writeFileSync(file, texts[i]);
+    if (src === chosen.src) files.unshift(texts[i] ? file : src);
+    else if (texts[i]) files.push(file);
+  });
+  return files;
+}
+
 let current = null; // { quit, closed } of the open player
 let count = 0;
 
@@ -70,10 +91,14 @@ function openPipe(path, child) {
   });
 }
 
-// Resolves once the video is on screen, with the second it started from.
-export async function play(id, title, ep, epId) {
-  const { master, referer, subtitle } = await source(epId);
-  const { video, audio } = await bestStream(master, referer);
+// Resolves once the video is on screen, with the second it started from and the subtitle language.
+export async function play(id, title, ep, epId, wanted) {
+  const { master, referer, subtitles } = await source(epId);
+  const subtitle = pick(subtitles, wanted);
+  const [{ video, audio }, files] = await Promise.all([
+    bestStream(master, referer),
+    subtitle ? saveSubtitles(subtitles, subtitle, referer) : [],
+  ]);
   // One player at a time. Waiting for the old one also gets its position saved.
   await stop();
 
@@ -84,7 +109,8 @@ export async function play(id, title, ep, epId) {
     `--input-ipc-server=${path}`,
     `--referrer=${referer}`,
     ...(audio ? [`--audio-file=${audio}`] : []),
-    ...(subtitle ? [`--sub-file=${subtitle}`] : []),
+    ...files.map((file) => `--sub-file=${file}`),
+    ...(files.length ? ["--sid=1"] : []),
     // Same title ani-cli sets: the per-show profiles in mpv.conf match on it.
     `--force-media-title=${title} Episode ${ep}`,
     `--start=${start}`,
@@ -129,5 +155,5 @@ export async function play(id, title, ep, epId) {
     });
   }));
   await Promise.race([playing, failed]);
-  return { start };
+  return { start, lang: subtitle?.lang ?? null };
 }
