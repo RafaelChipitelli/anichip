@@ -331,7 +331,7 @@ async function openPlayer(id, title, first, restart) {
   }
 
   const store = () => {
-    if (video.duration > 0 && stream && video.currentTime > 0) save(id, title, episode.ep, video.currentTime, video.duration);
+    if (video.duration > 0 && stream && video.currentTime > 0) save(id, title, episode.ep, video.currentTime, video.duration, times.ed);
   };
   const saving = setInterval(() => { if (!video.paused) store(); }, 5000);
   const hidden = () => { if (document.hidden) store(); };

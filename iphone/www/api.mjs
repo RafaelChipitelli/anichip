@@ -1,6 +1,6 @@
 // The part of server.mjs the page needs, answered inside the app.
-import { allTags, backdrops, browse, extras, favorite, favorites, forget, latest, library, links, mark, recommended, restore, searchShows, show } from "./library.mjs";
-import { persist, progress } from "./mpv.mjs";
+import { allTags, backdrops, browse, extras, favorite, favorites, forget, latest, library, links, mark, recommended, restore, searchShows, show, unmark } from "./library.mjs";
+import { progress } from "./mpv.mjs";
 import { dubbedShows, episodes } from "./provider.mjs";
 import { explain, status, test } from "./status.mjs";
 import { startSync, stopSync, sync, syncFirst, syncState } from "./sync.mjs";
@@ -13,7 +13,6 @@ export { syncChanges } from "./sync.mjs";
 
 const shelf = (shows) => ({ mpv: true, canImport: false, shows, favorites });
 const here = (s) => ({ ...s, reason: s.reason?.replace("This computer", "This iPhone") ?? null });
-let unmarked = null; // the last show marked, as it was before
 const ROUTES = {
   search: (q) => searchShows(q.q ?? "", "dub" in q),
   dubbed: (q) => dubbedShows(Number(q.page) || 1),
@@ -37,15 +36,8 @@ const ROUTES = {
   tags: allTags,
   browse: (q, _, tags) => browse({ ...q, tags }),
   show: (q) => show({ id: q.id, malId: Number(q.malId) || null }),
-  mark: (q) => {
-    unmarked = { id: q.id, show: structuredClone(progress[q.id]) };
-    return mark({ ...q, done: q.done === "true" });
-  },
-  unmark: () => {
-    if (unmarked.show) progress[unmarked.id] = { ...unmarked.show, updatedAt: Date.now() };
-    else delete progress[unmarked.id];
-    persist();
-  },
+  mark: (q) => mark({ ...q, done: q.done === "true" }),
+  unmark,
   forget: (q) => forget(q.id),
   restore: (q) => restore(q.id),
   favorite: async (q) => {

@@ -5,7 +5,11 @@ import { malId } from "./provider.mjs";
 import { ask } from "./status.mjs";
 
 const FILE = "progress.json";
-const DONE_AT = 0.8; // an episode counts as watched from this part of it on
+// An episode counts as watched when its ending starts, or from this part of it on when that is not known.
+// `ending` is [from, to, length of the video it was measured on].
+const DONE_AT = 0.9;
+const doneAt = (duration, ending) =>
+  (ending && ending[0] > duration / 2 && !(ending[2] && Math.abs(ending[2] - duration) > 5) ? Math.min(ending[0], duration * 0.95) : duration * DONE_AT);
 export const progress = existsSync(FILE) ? JSON.parse(readFileSync(FILE)) : {};
 
 export function write(file, data) {
@@ -15,17 +19,16 @@ export function write(file, data) {
 export const persist = () => write(FILE, progress);
 export const isPlaying = () => false; // the player covers everything that could ask
 
-export function save(id, title, ep, time, duration) {
+export function save(id, title, ep, time, duration, ending) {
   const show = (progress[id] ??= { eps: {} });
-  const done = Boolean(show.eps[ep]?.done) || time >= duration * DONE_AT;
+  const done = Boolean(show.eps[ep]?.done) || time >= doneAt(duration, ending);
   show.eps[ep] = { time: Math.floor(time), duration: Math.floor(duration), done };
   Object.assign(show, { title, last: ep, updatedAt: Date.now() });
   persist();
 }
 export function startOf(id, ep) {
   const saved = progress[id]?.eps[ep];
-  // Watched already counts before the end, and what is left of it is not lost; a finished one starts again.
-  return saved && saved.time < saved.duration - 90 ? saved.time : 0;
+  return saved && !(saved.done && saved.time >= saved.duration * DONE_AT) ? saved.time : 0; // one seen to the end starts again
 }
 
 // The times the site does not have may be on AniSkip: { op, ed }, each [from, to, length of the video].

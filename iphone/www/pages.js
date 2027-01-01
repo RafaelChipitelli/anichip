@@ -117,18 +117,6 @@ new MutationObserver((changes) => {
 }).observe(view, { childList: true, subtree: true });
 drawStar();
 
-// Marking an episode marks the ones before it too, so that can be taken back.
-const changeOnly = change;
-change = async (path, params) => {
-  const count = () => Object.values(shelf.shows[params.id]?.eps ?? {}).filter((e) => e.done).length;
-  const before = count();
-  const done = await changeOnly(path, params);
-  const by = count() - before;
-  if (done && path === "/api/mark" && Math.abs(by) > 1) {
-    notify(by > 0 ? `${by} episodes marked as watched.` : `${-by} episodes are not watched anymore.`, false, () => changeOnly("/api/unmark", { id: params.id }));
-  }
-  return done;
-};
 // A movie has no episodes.
 const playButtonOnly = playButton;
 playButton = (id, show, next) => {
