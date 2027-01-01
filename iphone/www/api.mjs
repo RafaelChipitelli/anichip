@@ -1,5 +1,5 @@
 // The part of server.mjs the page needs, answered inside the app.
-import { allTags, backdrops, browse, extras, favorite, favorites, forget, latest, library, links, mark, recommended, restore, searchShows, show, unmark } from "./library.mjs";
+import { allTags, backdrops, browse, extras, favorite, favorites, forget, latest, library, links, mark, recommended, restore, savedShow, searchShows, show, unmark } from "./library.mjs";
 import { progress } from "./mpv.mjs";
 import { dubbedShows } from "./provider.mjs";
 import { explain, status, test } from "./status.mjs";
@@ -38,7 +38,7 @@ const ROUTES = {
   latest: (q) => latest(Number(q.days), "fresh" in q),
   tags: allTags,
   browse: (q, _, tags) => browse({ ...q, tags }),
-  show: (q) => show({ id: q.id, malId: Number(q.malId) || null }),
+  show: (q) => ("saved" in q ? savedShow : show)({ id: q.id, malId: Number(q.malId) || null }),
   mark: (q) => mark({ ...q, done: q.done === "true" }),
   unmark,
   forget: (q) => forget(q.id),

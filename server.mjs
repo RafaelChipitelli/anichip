@@ -10,7 +10,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { extname, join } from "node:path";
-import { allTags, backdrops, browse, canImport, extras, favorite, favorites, forget, importOptions, importShows, latest, library, links, mark, recommended, restore, searchShows, show, warm, unmark } from "./library.mjs";
+import { allTags, backdrops, browse, canImport, extras, favorite, favorites, forget, importOptions, importShows, latest, library, links, mark, recommended, restore, savedShow, searchShows, show, warm, unmark } from "./library.mjs";
 import { play, progress } from "./mpv.mjs";
 import { DATA, ROOT } from "./paths.mjs";
 import { explain, status, test } from "./status.mjs";
@@ -204,7 +204,8 @@ async function handle(req, res) {
   }
   if (path === "/api/show") {
     const malId = Number(url.searchParams.get("malId")) || null;
-    return json(res, await show({ id: url.searchParams.get("id"), malId }));
+    const asked = { id: url.searchParams.get("id") ?? undefined, malId };
+    return json(res, url.searchParams.has("saved") ? savedShow(asked) : await show(asked)); // `saved`: only what is known already
   }
   if (path === "/api/mark" && req.method === "POST" && isThisComputer(req)) {
     const { id, title, ep, done } = Object.fromEntries(url.searchParams);

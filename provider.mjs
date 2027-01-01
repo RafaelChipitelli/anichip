@@ -10,6 +10,9 @@ export const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 // The embed page ships its config as base64(json XOR this key).
 const EMBED_KEY = Buffer.from("otaku-embed-v1");
+// The site moves, and its address then only sends each request on to the newer one. That one is asked
+// directly for an hour, or until it fails.
+let home = { origin: BASE, until: 0 };
 
 // The provider allows 90 requests a minute. Over that it answers 429: wait and try once more.
 // `backup`: it is for miruro.mjs, whose servers also want Origin.
@@ -18,7 +21,13 @@ export async function fetchText(url, referer, retry = true, backup = false) {
   if (referer) headers.Referer = referer;
   if (referer && backup) headers.Origin = new URL(referer).origin;
   const site = backup ? "backup" : url.startsWith(BASE) ? "site" : "video";
-  const res = await ask(site, url, { headers });
+  const moved = site === "site" && Date.now() < home.until;
+  const res = await ask(site, moved ? home.origin + url.slice(BASE.length) : url, { headers }).catch((err) => {
+    if (moved) home.until = 0;
+    throw err;
+  });
+  if (moved && !res.ok) home.until = 0;
+  if (site === "site" && !moved && res.redirected && res.ok) home = { origin: new URL(res.url).origin, until: Date.now() + 60 * 60 * 1000 };
   if (res.status === 429 && retry) {
     const wait = Math.min(Number(res.headers.get("retry-after")) || (backup ? 3 : 30), 60);
     await new Promise((resolve) => setTimeout(resolve, wait * 1000));
@@ -68,8 +77,18 @@ function results(page) {
   return list;
 }
 
-// Returns [{ epId, ep }] sorted by episode number.
-export async function episodes(id) {
+// Returns [{ epId, ep }] sorted by episode number. Several parts of anichip ask for the same list one
+// after the other, so an answer serves for a minute.
+const lists = new Map(); // id -> { at, list }
+export function episodes(id) {
+  const known = lists.get(id);
+  if (known && Date.now() - known.at < 60000) return known.list;
+  const list = listOf(id);
+  lists.set(id, { at: Date.now(), list });
+  list.catch(() => lists.delete(id));
+  return list;
+}
+async function listOf(id) {
   const numericId = id.split("-").pop();
   const page = (await fetchText(`${BASE}/api/theme/episode/list/${numericId}`)).replace(/\\/g, "");
   const list = [];

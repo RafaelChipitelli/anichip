@@ -145,6 +145,8 @@ terminal), and Safari in HTTPS-Only mode refuses it.
 - What AniList and ani.zip answer is saved in `.data/cache.json` (`cache.mjs`): pages show the saved
   answer at once and a newer one is fetched behind it. The server also fetches the tabs' lists
   before they are opened, because AniList takes only 30 requests a minute.
+- A show's page is drawn at once from what is saved of it, its episodes included, and again when the newest answer
+  differs. Where a show is on the provider (MyAnimeList id to provider id) is saved for a week, or until it has no episodes there.
 - Latest lists the episodes of the last day, week or month by AniList's airing times (the provider
   may take a few hours more to have one). Popular is AniList's trending order.
 - Search joins the provider's results (English and romanized names) with AniList's, which also

@@ -1218,22 +1218,52 @@ async function renderImport() {
 let opened = null; // { hash, show, extras }: drawing again after a click needs only the progress
 async function renderShow(query, dubFirst) {
   const here = location.hash;
-  if (opened?.hash !== here) {
-    view.className = "";
-    view.replaceChildren(el("p", { className: "status", textContent: "Loading..." }));
-    const show = await api(`/api/show?${new URLSearchParams(query)}`);
-    if (location.hash !== here) return;
-    opened = { hash: here, show };
-  }
-  const progress = await api("/api/progress");
+  if (opened?.hash === here && opened.drawn) return drawShow(dubFirst);
+  view.className = "";
+  view.replaceChildren(el("p", { className: "status", textContent: "Loading..." }));
+  const asked = new URLSearchParams(query);
+  const newest = api(`/api/show?${asked}`);
+  newest.catch(() => {}); // it may fail before it is waited for
+  // First what is saved, then the episodes, and the newest of everything if it differs.
+  const saved = await api(`/api/show?${asked}&saved`);
   if (location.hash !== here) return;
+  const mine = opened = { hash: here, show: saved };
+  const show = (now) => {
+    if (opened !== mine || (mine.drawn && JSON.stringify(now) === JSON.stringify(mine.show))) return;
+    mine.show = now;
+    mine.drawn = true;
+    return drawShow(dubFirst);
+  };
+  try {
+    // Coming from a list of dubbed shows, an episode opens dubbed, so that has to be known first.
+    if (dubFirst && saved.dub === null) saved.episodes = null;
+    if (saved.meta || saved.episodes) show(saved);
+    if (saved.id && !saved.episodes && !dubFirst) {
+      const episodes = await api(`/api/episodes?id=${encodeURIComponent(saved.id)}`);
+      if (episodes.length) show({ ...saved, episodes });
+    }
+    await show(await newest);
+  } catch (err) {
+    if (opened !== mine || mine.show.episodes) return; // the saved ones stay
+    opened = null;
+    const place = view.querySelector(".episodes"); // where they were being waited for
+    if (!place) throw err;
+    place.replaceChildren(el("p", { className: "status error" }, ...explained(err)));
+  }
+}
+async function drawShow(dubFirst) {
+  const mine = opened;
+  const progress = await api("/api/progress");
+  if (opened !== mine) return;
   const { mpv, shows } = progress;
   shelve(progress);
   drawnState = watchedState(shows);
-  const { id, malId, meta, episodes: list, dub } = opened.show;
-  const title = opened.show.title ?? titles[id] ?? meta?.title ?? id;
+  const { id, malId, meta, dub } = mine.show;
+  const loading = !mine.show.episodes;
+  const list = mine.show.episodes ?? [];
+  const title = mine.show.title ?? titles[id] ?? meta?.title ?? id;
   if (id) {
-    episodeCache[id] = list;
+    if (!loading) episodeCache[id] = list;
     rememberTitle(id, title, meta?.romaji);
     remember("titles", titles);
     remember("originals", originals);
@@ -1241,9 +1271,9 @@ async function renderShow(query, dubFirst) {
     if (dubFirst && dub && !audio[id]) setAudio(id, true);
   }
   const show = { last: null, eps: {}, ...shows[id], title, meta };
-  const next = mpv && list.length ? upNext(show) : null;
+  const next = mpv && (list.length || (loading && shows[id])) ? upNext(show) : null;
   const facts = [meta?.studio, meta?.total && countEpisodes(meta.total)].filter(Boolean).join(" · ");
-  const state = meta?.out === 0 ? premiere(meta.start) : !list.length ? "Not matched automatically." : mpv && !next ? "You are up to date." : null;
+  const state = meta?.out === 0 ? premiere(meta.start) : loading ? null : !list.length ? "Not matched automatically." : mpv && !next ? "You are up to date." : null;
 
   const dubOn = Boolean(dub) && wantsDub(id);
   const voice = (on, text) => {
@@ -1258,7 +1288,9 @@ async function renderShow(query, dubFirst) {
   const undubbed = new Set(dubOn ? list.slice(dub).map((e) => e.ep) : []);
 
   const grid = el("div", { className: "episodes wide" });
-  if (mpv) {
+  if (loading) {
+    grid.append(el("p", { className: "status", textContent: "Loading episodes..." }));
+  } else if (mpv) {
     grid.append(...list.map((e) => episodeTile(id, title, e, show, next, undubbed.has(e.ep))));
     const from = Math.floor(Number(list.at(-1)?.ep ?? 0)) + 1;
     for (let n = from; n <= (meta?.total ?? 0); n++) {
@@ -1275,20 +1307,17 @@ async function renderShow(query, dubFirst) {
   view.replaceChildren(
     about(hero(show, facts, next, ...(next ? [playButton(id, show, next)] : []), ...(state ? [el("strong", { textContent: state })] : []), ...(malId ? [siteLinks(malId, title)] : []),
       // The provider sometimes files a show under another id; its own search still finds it.
-      ...(!list.length && meta?.out !== 0 ? [el("a", { href: `#/search/${encodeURIComponent(title)}`, className: "button", textContent: "Search for it by name" })] : [])), { id, malId, title }),
+      ...(!loading && !list.length && meta?.out !== 0 ? [el("a", { href: `#/search/${encodeURIComponent(title)}`, className: "button", textContent: "Search for it by name" })] : [])), { id, malId, title }),
     el("div", { className: "split" },
       ...(synopsis ? [el("section", { className: "panel about" }, el("div", { className: "head" }, heading("info", "About")), el("p", { className: "synopsis", textContent: synopsis }))] : []),
       ...(grid.children.length ? [el("section", { className: "panel" }, el("div", { className: "head" }, heading("list", "Episodes", list.length), ...voices), grid)] : [])),
     similar);
 
   // The pictures and the recommendations come from other sites, so the page does not wait for them.
-  if (malId && !opened.extras) {
-    const extras = await api(`/api/extras?malId=${malId}`).catch(() => null);
-    if (location.hash !== here || !extras) return;
-    opened.extras = extras;
-  }
-  if (!opened.extras) return;
-  const { episodes, similar: like } = opened.extras;
+  if (!malId) return;
+  const extras = await (mine.extras ??= api(`/api/extras?malId=${malId}`).catch(() => { mine.extras = null; }));
+  if (!extras || !similar.isConnected) return; // or it was drawn again meanwhile
+  const { episodes, similar: like } = extras;
   const today = new Date().toLocaleDateString("sv"); // as 2026-10-06
   for (const tile of document.querySelectorAll(".tile")) {
     const info = episodes[tile.querySelector("b").textContent];
