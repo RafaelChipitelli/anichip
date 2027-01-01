@@ -27,23 +27,35 @@ view.addEventListener("click", (e) => e.target.closest(".synopsis")?.classList.t
 menu.popover = "manual"; // or lifting the finger would close it; app.js closes it on a tap outside
 let holding = null;
 let held = false;
+let hold = null; // where the finger came down
 const letGo = () => clearTimeout(holding);
+// No finger is still, so only a real move is not a hold.
+const moved = ({ touches: [t] }) => { if (Math.hypot(t.clientX - hold.x, t.clientY - hold.y) > 10) letGo(); };
+const lift = (e) => {
+  letGo();
+  if (held && e.cancelable) e.preventDefault(); // it was not a tap
+};
 document.addEventListener("touchstart", (e) => {
   letGo();
   held = false;
   const { target, touches: [{ clientX, clientY }, second] } = e;
+  hold = { x: clientX, y: clientY };
+  // On what was touched: the document hears nothing more when the page is drawn again under the finger.
+  target.addEventListener("touchmove", moved, { passive: true });
+  target.addEventListener("touchcancel", letGo);
+  target.addEventListener("touchend", lift, { passive: false });
   if (second || target.closest("input, select, #menu, #rate, #player")) return;
   holding = setTimeout(() => {
     held = true;
     target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX, clientY }));
-  }, 450);
+  }, 350);
 }, { passive: true });
-document.addEventListener("touchmove", letGo, { passive: true });
-document.addEventListener("touchcancel", letGo);
-document.addEventListener("touchend", (e) => {
-  letGo();
-  if (held && e.cancelable) e.preventDefault(); // it was not a tap
-}, { passive: false });
+// Nor does the finger that held it play what is under it now.
+document.addEventListener("click", (e) => {
+  if (!held || !e.isTrusted) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
 
 // A finger to the side on the banner brings the next one.
 let swipe = null;

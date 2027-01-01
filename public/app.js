@@ -860,7 +860,8 @@ function rate(show) {
   row.addEventListener("pointerdown", (e) => { from = e.clientX; draw(at(e)); });
   row.addEventListener("pointermove", (e) => draw(at(e)));
   row.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") draw(now); });
-  row.addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse" && from !== null && Math.abs(e.clientX - from) > 8) give(at(e)); });
+  row.addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse" && from !== null) give(at(e)); });
+  row.addEventListener("touchend", (e) => e.preventDefault()); // or the tap would also reach what the panel was over
   row.addEventListener("click", (e) => { if (rateBox.open) give(e.detail ? at(e) : stars.indexOf(e.target.closest("button")) + 1); });
   row.addEventListener("focusin", (e) => { if (from === null) draw(stars.indexOf(e.target) + 1); });
   row.addEventListener("keydown", (e) => {
