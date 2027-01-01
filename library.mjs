@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { REFRESH, keep, put } from "./cache.mjs";
+import { REFRESH, keep, peek, put } from "./cache.mjs";
 import { isPlaying, persist, progress, write } from "./mpv.mjs";
 import { DATA } from "./paths.mjs";
 import { search } from "./provider.mjs";
@@ -234,7 +234,13 @@ export async function links(mal, title) {
 
 // Promotional art made to be a background, 1280 pixels wide or more: the best liked ones on the
 // page TheTVDB has for the series, or the single one ani.zip knows. New shows may have only one.
-export const backdrops = (mal) => keep(`backdrops ${mal}`, async () => {
+// The saved ones do however old they are, as the top of the home waits for them.
+export async function backdrops(mal) {
+  const old = peek(`backdrops ${mal}`);
+  const found = findBackdrops(mal);
+  return old ?? found;
+}
+const findBackdrops = (mal) => keep(`backdrops ${mal}`, async () => {
   const { mappings, images = [] } = await aniZip(mal);
   const known = images.filter((i) => i.coverType === "Fanart").map((i) => i.url);
   if (!mappings?.thetvdb_id) return known;
@@ -403,7 +409,9 @@ export async function favorite({ id = null, malId: mal = null, title, on }) {
 
 // The saved shows with fresh details. When AniList is down the last known ones are used.
 let refreshedAt = 0;
-export async function library() {
+let refreshing = null;
+export const library = () => (refreshing ??= refresh().finally(() => { refreshing = null; }));
+async function refresh() {
   const shows = Object.entries(progress);
   const missing = shows.filter(([, s]) => s.malId === undefined);
   // Shows that came from another device have no details yet.
@@ -415,7 +423,10 @@ export async function library() {
   if (ids.length && (missing.length || bare || Date.now() - refreshedAt > REFRESH)) {
     try {
       const found = await details(ids);
-      for (const [, s] of shows) s.meta = found.get(s.malId) ?? s.meta ?? null;
+      for (const [id] of shows) { // as they are now: a sync may have replaced some meanwhile
+        const s = progress[id];
+        if (s) s.meta = found.get(s.malId) ?? s.meta ?? null;
+      }
       for (const f of favorites) f.meta = found.get(f.malId) ?? f.meta ?? null;
       refreshedAt = Date.now();
       persist();

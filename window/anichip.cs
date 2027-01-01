@@ -5,6 +5,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -73,6 +74,10 @@ class Window : Form {
       web.CoreWebView2.ProcessFailed += delegate(object s, CoreWebView2ProcessFailedEventArgs f) {
         if (f.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) web.CoreWebView2.Reload();
       };
+      // open.mjs starts the server and this window at once, so the server may not be up yet.
+      var port = new Uri(address).Port;
+      for (int i = 0; i < 400 && !Array.Exists(IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners(), l => l.Port == port); i++) await Task.Delay(30);
+      if (IsDisposed) return;
       web.CoreWebView2.Navigate(address);
     } catch (Exception) { // no WebView2 on this computer: open.mjs uses the browser
       Launcher("--browser").Dispose();

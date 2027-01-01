@@ -127,7 +127,8 @@ terminal), and Safari in HTTPS-Only mode refuses it.
 - `library.mjs` fills the home screen of that computer. Import reads the public MyAnimeList list of
   the user in `.data/config.json` (`{ "malUser": "name" }`) and the ani-cli history, matches both
   by the MyAnimeList id in the video address, and saves only what is confirmed on the page. It
-  never writes to MyAnimeList or ani-cli. Covers and episode counts come from AniList.
+  never writes to MyAnimeList or ani-cli. Covers and episode counts come from AniList. The home is drawn from what is
+  saved, at once, and again when the other devices or AniList have something newer.
 - The Season page browses AniList by year, season and tags, most popular first, back to 1940 and
   ahead to what is only announced. With several tags a show must have all of them. Opening one looks it up on
   the provider by title and confirms it by MyAnimeList id; when that fails, the page links to the

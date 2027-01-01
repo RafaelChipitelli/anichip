@@ -234,8 +234,15 @@ async function handle(req, res) {
     if (req.method === "DELETE") stopSync();
     return json(res, syncState());
   }
-  if (path === "/api/library" && isThisComputer(req)) await syncFirst();
-  if (path === "/api/library") return json(res, { mpv: isThisComputer(req), canImport: canImport(), shows: isThisComputer(req) ? await library() : {}, favorites });
+  // With `now` it is what is saved, at once. Without, the newest: it may wait for the other devices and AniList.
+  if (path === "/api/library") {
+    const mpv = isThisComputer(req);
+    if (mpv && !url.searchParams.has("now")) {
+      await syncFirst();
+      await library();
+    }
+    return json(res, { mpv, canImport: canImport(), shows: mpv ? progress : {}, favorites });
+  }
   if (path === "/api/import" && isThisComputer(req)) {
     if (req.method !== "POST") return json(res, await importOptions());
     let body = "";
@@ -283,6 +290,7 @@ createServer((req, res) => {
   warm();
   setInterval(warm, 10 * 60 * 1000);
   sync();
+  library(); // ready, most times, when the window asks
   setInterval(syncChanges, 60 * 1000);
   console.log(`anichip listening on ${HOST}:${PORT}`);
   console.log("Open one of these once on the phone to log in (keep it private):");

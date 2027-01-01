@@ -22,33 +22,39 @@ const PROFILE = [`--user-data-dir=${FOLDER}`, "--no-first-run", "--no-default-br
 const isUp = () => fetch(APP, { signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false);
 const start = (command, args, options) => spawn(command, args, { detached: true, stdio: "ignore", ...options }).unref();
 
+const noWindow = process.argv.includes("--no-window");
+let appWindow = null;
 let up = await isUp();
 if (!up) {
   const log = openSync(LOG, "w");
   start(process.execPath, [join(ROOT, "server.mjs")], { cwd: ROOT, windowsHide: true, stdio: ["ignore", log, log] });
-  for (let i = 0; i < 50 && !up; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    up = await isUp();
-  }
+}
+// Without waiting for the server, which the window does by itself once it is ready to show the page.
+if (!noWindow && !process.argv.includes("--browser")) appWindow = await openWindow();
+for (const end = Date.now() + 10000; !up && Date.now() < end;) {
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  up = await isUp();
 }
 // After an update the window is still open, waiting for the server.
-if (up && process.argv.includes("--no-window")) process.exit();
+if (up && noWindow) process.exit();
 // There is no terminal to show an error in, so open the log instead.
-if (!up) start("notepad.exe", [LOG]);
-else if (process.argv.includes("--browser") || !(await openWindow())) {
+if (!up) {
+  appWindow?.kill();
+  start("notepad.exe", [LOG]);
+} else if (!appWindow) {
   const browser = BROWSERS.find(existsSync);
   if (browser) start(browser, [`--app=${APP}`, ...PROFILE]);
   else start("explorer.exe", [APP]); // the default browser, in a normal tab
 }
 
-// False when there is no anichip.exe (a checkout) or Windows blocks it.
+// Null when there is no anichip.exe (a checkout) or Windows blocks it.
 async function openWindow() {
   try {
     const child = spawn(join(ROOT, "anichip.exe"), [APP, FOLDER], { detached: true, stdio: "ignore" });
     await new Promise((resolve, reject) => child.once("spawn", resolve).once("error", reject));
     child.unref();
-    return true;
+    return child;
   } catch {
-    return false;
+    return null;
   }
 }

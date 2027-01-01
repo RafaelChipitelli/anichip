@@ -652,7 +652,7 @@ function stage(slides, more) {
     if (dots.length > 1) box.append(...sides, el("div", { className: "dots" }, ...dots));
   }
 
-  const load = (s) => (s.arts ??= api(`/api/backdrops?malId=${s.show.malId}`).catch(() => []).then((arts) => {
+  const load = (s) => (s.arts ??= (s.show.malId ? api(`/api/backdrops?malId=${s.show.malId}`) : Promise.resolve([])).catch(() => []).then((arts) => {
     const { banner, cover: poster } = s.show.meta ?? {};
     if (arts.length < 2 && banner) arts.push(banner); // a narrow strip, so only when there is little else
     return arts.length ? arts : [poster].filter(Boolean);
@@ -916,11 +916,25 @@ for (const gone of ["scroll", "resize", "blur", "hashchange"]) window.addEventLi
 
 // What the page on screen was drawn from, to tell when it is out of date.
 let drawnState = null;
-const watchedState = (shows) => JSON.stringify(Object.entries(shows).map(([id, s]) => [id, s.last, s.eps, s.meta?.next?.episode]));
+const watchedState = (shows) => JSON.stringify(Object.entries(shows).map(([id, s]) => [id, s.last, s.eps, s.meta && [s.meta.out, s.meta.next]]));
+// Asks for the newest history, and draws the page again when it is not what it was drawn from.
+async function refresh() {
+  const here = location.hash;
+  const now = await api("/api/library").catch(() => null);
+  if (!now || location.hash !== here) return;
+  const state = watchedState(now.shows);
+  if (state !== drawnState) {
+    drawnState = state;
+    route();
+  } else if (JSON.stringify(now.favorites) !== JSON.stringify(shelf.favorites)) {
+    shelve(now);
+    drawFavorites();
+  }
+}
 
 async function renderHome() {
   const here = location.hash;
-  const library = await api("/api/library");
+  const library = await api("/api/library?now"); // what is known is drawn first; see refresh() below
   if (location.hash !== here) return;
   const { mpv, canImport, shows } = library;
   shelve(library);
@@ -968,6 +982,7 @@ async function renderHome() {
       ? el("ul", { className: "list" }, ...ids.map((id) => el("li", {}, el("a", { href: `#/anime/${id}` }, pickName(titles[id], originals[id]), el("small", { textContent: `Last: episode ${lastEp[id]}` })))))
       : el("p", { className: "status", textContent: "Search for a show to start." })), recent);
   }
+  if (mpv) refresh();
   // Comes from AniList, so the rest of the page does not wait for it.
   const season = await api(`/api/browse?${browseQuery({ ...seasonAt(0), tags: [] }, 1)}`).catch(() => null);
   if (!season?.shows.length) return;
@@ -1518,12 +1533,7 @@ window.addEventListener("hashchange", () => {
 });
 // Coming back from mpv: show the new position. Only when something changed, because the click that
 // brings the window to the front would hit a page being replaced and do nothing.
-window.addEventListener("focus", async () => {
-  if (!ABOUT_HISTORY.test(location.hash)) return;
-  const here = location.hash;
-  const now = await api("/api/library").catch(() => null);
-  if (now && location.hash === here && watchedState(now.shows) !== drawnState) route();
-});
+window.addEventListener("focus", () => { if (ABOUT_HISTORY.test(location.hash)) refresh(); });
 api("/api/sync").then(showSync, () => {});
 readHealth();
 setInterval(checkAgain, 60000);
