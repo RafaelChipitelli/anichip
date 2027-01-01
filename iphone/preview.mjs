@@ -26,6 +26,7 @@ const FAKE_APP = `<script src="/finger.js"></script><script>window.webkit = { me
   player: { postMessage: (on) => parent.turn?.(on) },
   log: { postMessage: (text) => console.log(text) } } };</script>`;
 
+let updated = null;
 const open = new Set();
 let soon;
 for (const folder of [join(HERE, "www"), join(ROOT, "public"), ROOT]) {
@@ -59,13 +60,20 @@ createServer({ maxHeaderSize: 8e6 }, async (req, res) => { // what is sent to ot
       if (/^[\w-]+\.json$/.test(name)) writeFileSync(join(DATA, name), text);
       return send(200, "text/plain", "");
     }
+    // UPDATE=9.9.9 shows the offer of a new version; "installing" it changes nothing.
+    if (url.pathname === "/update") return send(200, "application/json", JSON.stringify({ current: updated ?? "0", ...(!updated && { version: process.env.UPDATE }) }));
+    if (url.pathname === "/update/install") {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      updated = process.env.UPDATE;
+      return send(200, "application/json", "{}");
+    }
     if (url.pathname === "/fetch") {
       if (req.headers["sec-fetch-site"] !== "same-origin") return send(403, "text/plain", "");
       const ask = url.searchParams;
       const headers = JSON.parse(ask.get("h") ?? "{}");
       if (req.headers.range) headers.Range = req.headers.range;
       const up = await fetch(ask.get("u"), { headers, method: ask.get("m") ?? "GET", body: ask.get("b") ?? undefined });
-      const out = { "Content-Type": up.headers.get("content-type") ?? "application/octet-stream" };
+      const out = { "Content-Type": up.headers.get("content-type") ?? "application/octet-stream", "X-Url": up.url };
       for (const h of ["retry-after", "content-range"]) if (up.headers.has(h)) out[h] = up.headers.get(h);
       res.writeHead(up.status, out);
       return res.end(Buffer.from(await up.arrayBuffer()));

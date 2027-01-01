@@ -24,7 +24,9 @@ window.fetch = async (url, options = {}) => {
   if (!/^https?:/.test(address) || address.startsWith(`${location.origin}/`)) return ownFetch(url, options);
   // The check of the connection is the one Windows uses, which has no https. Apple has its own.
   const safe = address.startsWith("http:") ? "https://www.apple.com/library/test/success.html" : address;
-  return ownFetch(via(safe, options), { signal: options.signal });
+  const res = await ownFetch(via(safe, options), { signal: options.signal });
+  const end = res.headers.get("x-url"); // provider.mjs looks at whether the site has moved
+  return end ? Object.defineProperties(res, { url: { value: end }, redirected: { value: end !== safe } }) : res;
 };
 
 // The little of Node's Buffer that provider.mjs uses.

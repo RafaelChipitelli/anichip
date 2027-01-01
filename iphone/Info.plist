@@ -10,6 +10,8 @@
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleShortVersionString</key><string>VERSION</string>
   <key>CFBundleVersion</key><string>VERSION</string>
+  <!-- Raise it when the pages need something new of App.swift: see Web there. -->
+  <key>AnichipShell</key><integer>1</integer>
   <key>CFBundleSupportedPlatforms</key><array><string>PLATFORM</string></array>
   <key>MinimumOSVersion</key><string>17.4</string>
   <key>LSRequiresIPhoneOS</key><true/>

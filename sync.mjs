@@ -121,11 +121,14 @@ export function sync() {
   return running;
 }
 // Before showing the history: waits a little for the other devices, and not at all right after a sync.
+// `synced` is that wait, for who must not go on from an old place.
 let asked = 0;
+export let synced = Promise.resolve();
 export function syncFirst() {
-  if (!link.key || Date.now() - asked < 15000) return Promise.resolve();
+  if (!link.key) return Promise.resolve();
+  if (Date.now() - asked < 15000) return synced;
   asked = Date.now();
-  return Promise.race([sync(), new Promise((resolve) => setTimeout(resolve, 3000))]);
+  return (synced = Promise.race([sync(), new Promise((resolve) => setTimeout(resolve, 3000))]));
 }
 // Now and then, when something changed here.
 export const syncChanges = () => (link.key && !same(mine(), link.base) ? sync() : Promise.resolve());

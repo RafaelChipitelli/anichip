@@ -35,8 +35,9 @@ and never expose the server to the internet without real access control. The key
 
 To give your fork its own installer and updates, first:
 
-- Change the repository address in `update.mjs` and `installer/publish.ps1`.
-- Create a signing key, and put the public part that this prints in `KEY` in `update.mjs`:
+- Change the repository address in `update.mjs`, `iphone/App.swift` and `installer/publish.ps1`.
+- Create a signing key, and put the public part that this prints in `KEY` in `update.mjs`, and in `key` in
+  `iphone/App.swift` without its first 16 characters:
 
   ```sh
   node -e "const c=require('crypto'),k=c.generateKeyPairSync('ed25519');require('fs').mkdirSync('.data',{recursive:true});require('fs').writeFileSync('.data/update-key.pem',k.privateKey.export({type:'pkcs8',format:'pem'}),{flag:'wx'});console.log(k.publicKey.export({type:'spki',format:'der'}).toString('base64'))"
@@ -75,6 +76,12 @@ likely next (of the first play button, or the one after the ending) is got ready
 changes. What is watched there is kept in `.data/iphone`. `iphone/build.sh` makes the real app and needs a Mac:
 GitHub runs it on each push to `main` or `iphone-test`, and plays a video on a simulated iPhone. [IPHONE.md](IPHONE.md)
 shows how to install it.
+
+The pages update from inside the app: `publish.ps1` also puts them in the release as `anichip-iphone.json`, signed with
+the same key. They replace the ones in the app, and are taken out again if they do not start (`Web` in `App.swift`).
+`App.swift` itself changes only with the cable. When the pages start to need something new of it, raise `AnichipShell`
+in `iphone/Info.plist`: older apps then ask to be installed from the PC in place of offering the update.
+GitHub tries a good, an altered and a broken update on the simulated iPhone.
 
 ## The same history on every device
 

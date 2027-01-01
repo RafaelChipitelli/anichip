@@ -3,7 +3,7 @@ import { allTags, backdrops, browse, extras, favorite, favorites, forget, latest
 import { progress } from "./mpv.mjs";
 import { dubbedShows } from "./provider.mjs";
 import { explain, status, test } from "./status.mjs";
-import { startSync, stopSync, sync, syncFirst, syncState } from "./sync.mjs";
+import { startSync, stopSync, sync, syncFirst, syncState, synced } from "./sync.mjs";
 import { episodes } from "./videos.mjs";
 
 export { missingTimes, save, startOf } from "./mpv.mjs";
@@ -16,24 +16,17 @@ export { syncChanges } from "./sync.mjs";
 
 const shelf = (shows) => ({ mpv: true, canImport: false, shows, favorites });
 const here = (s) => ({ ...s, reason: s.reason?.replace("This computer", "This iPhone") ?? null });
-let opened = false; // the history was shown once
-const onHome = () => watchedState(progress) + JSON.stringify(favorites.map((f) => [f.malId, f.id, Boolean(f.meta)]));
 const ROUTES = {
   search: (q) => searchShows(q.q ?? "", "dub" in q),
   dubbed: (q) => dubbedShows(Number(q.page) || 1),
   episodes: (q) => episodes(q.id),
-  progress: () => shelf(progress),
-  library: async () => {
-    const newest = syncFirst().then(library);
-    // The app opens with what it has, and the page is drawn again when the sites knew something else.
-    if (!opened && Object.keys(progress).length && Object.values(progress).every((s) => s.meta !== undefined)) {
-      opened = true;
-      const was = onHome();
-      newest.then(() => { if (onHome() !== was && ABOUT_HISTORY.test(location.hash) && !closePlayer) route(); });
-      return shelf(progress);
-    }
-    opened = true;
-    return shelf(await newest);
+  progress: async (q) => {
+    if ("synced" in q) await synced;
+    return shelf(progress);
+  },
+  library: async (q) => {
+    if (!("now" in q)) await syncFirst().then(library);
+    return shelf(progress);
   },
   sync: async (_, method, __, key) => {
     if (method === "POST") await (key ? startSync(key) : sync());
@@ -58,7 +51,14 @@ const ROUTES = {
     return favorites;
   },
   play: () => ({}), // the PC gets the next episode ready; the player here is in phone.js
-  update: () => ({}), // a new version is installed from the PC
+  // App.swift gets the new version of the pages. When it has to change itself, it is installed from the PC.
+  update: async (_, method) => {
+    const res = await fetch(method === "POST" ? "/update/install" : "/update");
+    if (!res.ok) throw new Error(await res.text());
+    const { current, version, cable } = await res.json();
+    if (cable) notify(`Version ${version} is out. Install it from the PC.`);
+    return { current, version: cable ? null : version };
+  },
 };
 
 export default async function answer({ pathname, searchParams }, method, body) {

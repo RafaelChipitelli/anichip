@@ -211,7 +211,15 @@ export async function show(asked) {
     const found = await find(mal, meta);
     if (found) ({ id, title } = found);
   }
-  const [list, dub] = !id ? [[], null] : await (id === first ? begun : parts(id));
+  const saved = !asked.id && !progress[id] && peek(`site ${mal}`)?.id === id;
+  let [list, dub] = !id ? [[], null] : await (id === first ? begun : parts(id));
+  if (saved && !peek(`site ${mal}`)) { // episodes() found out that the site has it under another id now
+    const found = meta && (await find(mal, meta));
+    if (found) {
+      ({ id, title } = found);
+      [list, dub] = await parts(id);
+    }
+  }
   return { id, title, malId: mal, meta, episodes: list, dub };
 }
 const parts = (id) => Promise.all([episodes(id), dubbed(id).catch(() => null)]);
@@ -429,7 +437,13 @@ export async function favorite({ id = null, malId: mal = null, title, on }) {
 // The saved shows with fresh details. When AniList is down the last known ones are used.
 let refreshedAt = 0;
 let refreshing = null;
-export const library = () => (refreshing ??= refresh().finally(() => { refreshing = null; }));
+const refreshOnce = () => (refreshing ??= refresh().finally(() => { refreshing = null; }));
+export async function library() {
+  const begun = refreshing;
+  await refreshOnce();
+  if (begun) await refreshOnce(); // a sync may have brought shows after that one began
+  return progress;
+}
 async function refresh() {
   const shows = Object.entries(progress);
   const missing = shows.filter(([, s]) => s.malId === undefined);
@@ -444,9 +458,9 @@ async function refresh() {
       const found = await details(ids);
       for (const [id] of shows) { // as they are now: a sync may have replaced some meanwhile
         const s = progress[id];
-        if (s) s.meta = found.get(s.malId) ?? s.meta ?? null;
+        if (ids.includes(s?.malId)) s.meta = found.get(s.malId) ?? s.meta ?? null;
       }
-      for (const f of favorites) f.meta = found.get(f.malId) ?? f.meta ?? null;
+      for (const f of favorites) if (ids.includes(f.malId)) f.meta = found.get(f.malId) ?? f.meta ?? null;
       refreshedAt = Date.now();
       persist();
       if (favorites.length) write(FAVORITES, favorites);
@@ -454,7 +468,6 @@ async function refresh() {
       console.error(err.message);
     }
   }
-  return progress;
 }
 
 async function malList(user) {

@@ -1,7 +1,7 @@
 // Where the episodes come from: the site of provider.mjs and, when that one fails, miruro.mjs.
 // A show keeps its id of the site whoever answers, so the history does not notice. One that was first
 // opened from the backup is "mal-<MAL id>".
-import { REFRESH, keep, peek, put } from "./cache.mjs";
+import { REFRESH, drop, keep, peek, put } from "./cache.mjs";
 import * as spare from "./miruro.mjs";
 import { progress } from "./mpv.mjs";
 import * as site from "./provider.mjs";
@@ -39,7 +39,12 @@ export async function malId(id) {
 }
 
 // As search() of provider.mjs. What was typed is asked again when Enter opens all the results.
-export const search = (query, dub = false) => keep(`find${dub ? " dub" : ""} ${query.trim().toLowerCase()}`, () => site.search(query, dub), REFRESH, true);
+export async function search(query, dub = false) {
+  const key = `find${dub ? " dub" : ""} ${query.trim().toLowerCase()}`;
+  const list = await keep(key, () => site.search(query, dub), REFRESH, true);
+  if (!list.length) drop(key); // the site may have it in a minute
+  return list;
+}
 
 // The same name, whatever the case, the spaces and the signs in it.
 const bare = (name) => (name ?? "").toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, "");
@@ -104,7 +109,10 @@ export async function episodes(id) {
     const own = await siteId(id);
     const found = own ? await site.episodes(own) : [];
     const mal = knownMal(id);
-    if (own && !found.length && peek(`site ${mal}`)?.id === own) put(`site ${mal}`, null); // it has another id there now
+    if (own && !found.length && peek(`site ${mal}`)?.id === own) { // it has another id there now
+      drop(`site ${mal}`);
+      drop(`mal ${own}`);
+    }
     return found;
   }, async () => {
     const own = (await onSpare(id)).id;

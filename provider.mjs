@@ -11,7 +11,7 @@ export const UA =
 // The embed page ships its config as base64(json XOR this key).
 const EMBED_KEY = Buffer.from("otaku-embed-v1");
 // The site moves, and its address then only sends each request on to the newer one. That one is asked
-// directly for an hour, or until it fails.
+// directly for an hour, or until it fails or has nothing to show.
 let home = { origin: BASE, until: 0 };
 
 // The provider allows 90 requests a minute. Over that it answers 429: wait and try once more.
@@ -49,7 +49,9 @@ const dubCount = (html) => Number(html.match(/tick-dub">[\s\S]*?(\d+)\s*<\/div>/
 // Returns [{ id, title, romaji, cover, count, dub }]. The id is the slug, e.g. "spare-me-great-lord-season-2-4313".
 // With `dubbed`, only the shows that have an English dub.
 export async function search(query, dubbed = false) {
-  return results(await fetchText(`${BASE}/search?keyword=${encodeURIComponent(query)}${dubbed ? "&language=dub" : ""}`));
+  const list = results(await fetchText(`${BASE}/search?keyword=${encodeURIComponent(query)}${dubbed ? "&language=dub" : ""}`));
+  if (!list.length) home.until = 0;
+  return list;
 }
 
 // Every show with an English dub, the most popular first, 30 a page.
@@ -85,7 +87,12 @@ export function episodes(id) {
   if (known && Date.now() - known.at < 60000) return known.list;
   const list = listOf(id);
   lists.set(id, { at: Date.now(), list });
-  list.catch(() => lists.delete(id));
+  list.then(({ length }) => {
+    if (length) return;
+    lists.delete(id);
+    malIds.delete(id);
+    home.until = 0;
+  }, () => lists.delete(id));
   return list;
 }
 async function listOf(id) {

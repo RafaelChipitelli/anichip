@@ -95,11 +95,18 @@ const READY = 3 * 60 * 1000;
 let ready = null; // { key, at, file }, where file is a promise
 function sourceOf(epId, dub) {
   const key = `${epId} ${dub}`;
+  const ask = () => engine.then(({ source }) => source(epId, dub));
   if (ready?.key !== key || Date.now() - ready.at > READY) {
-    const mine = ready = { key, at: Date.now(), file: engine.then(({ source }) => source(epId, dub)) };
-    mine.file.catch(() => { if (ready === mine) ready = null; });
+    const mine = ready = { key, at: Date.now(), file: ask(), done: false };
+    mine.file.then(() => { mine.done = true; }, () => { if (ready === mine) ready = null; });
+    return mine.file;
   }
-  return ready.file;
+  const { file } = ready;
+  if (ready.done) return file;
+  // One asked for before the tap may be stuck since the connection changed: after a while it is asked again.
+  const mine = ready;
+  const again = wait(2000).then(() => (mine.done ? file : ask()));
+  return Promise.any([file, again]).catch((err) => { throw err.errors[1]; });
 }
 // Gets an episode ready to play, up to the list of the pieces of its video when it has a single quality.
 async function prepare(epId, dub) {
@@ -122,6 +129,7 @@ async function prepareNext(id, ep) {
   // Asked for before anyone wanted it, so it must not be what a tap finds days later.
   if (!known) setTimeout(() => { if (episodeCache[id] === list) delete episodeCache[id]; }, READY);
   const entry = list.find((e) => Number(e.ep) === ep);
+  if (!entry && !known) delete episodeCache[id]; // it may be there by the tap
   if (entry && !closePlayer) prepare(entry.epId, wantsDub(id));
 }
 
@@ -491,12 +499,32 @@ async function openPlayer(id, title, first, restart) {
 // Every button that plays comes here in place of mpv.
 playInMpv = (id, title, episode, restart = false) => openPlayer(id, title, episode, restart);
 
+// Everything is in place: App.swift keeps these pages.
+api("/api/progress").then(() => tell("started", true));
+
+// The app stays open for days, so it asks for a new version now and then.
+let askedUpdate = Date.now();
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !updateBox.hidden || Date.now() - askedUpdate < 3 * 60 * 60 * 1000) return;
+  askedUpdate = Date.now();
+  offerUpdate().catch(() => {});
+});
+
 // The build test starts the app with "-test <address of a video>": it goes through the pages, then
 // plays that, since the site of the episodes refuses GitHub's computers.
 const testVideo = new URLSearchParams(location.search).get("test");
 if (testVideo) {
   window.addEventListener("error", (e) => tell("log", `error: ${e.message}`));
   window.addEventListener("unhandledrejection", (e) => tell("log", `rejected: ${e.reason?.stack ?? e.reason}`));
+}
+if (testVideo === "update") { // the other test: it takes every update offered
+  setTimeout(async () => {
+    const { current, version } = await api("/api/update");
+    tell("log", `runs ${current}, offered ${version ?? "nothing"}`);
+    if (version) updateBox.querySelector("button").click();
+  }, 3000);
+  setInterval(() => { if (!toast.hidden) tell("log", `says: ${toast.textContent}`); }, 1000);
+} else if (testVideo) {
   setInterval(() => {
     const video = document.querySelector("#player video");
     tell("log", `${location.hash} ${view.innerText.length} letters, ${view.querySelectorAll("img").length} images${video ? `, video ${video.currentTime.toFixed(1)} ${video.videoWidth}x${video.videoHeight}, subtitle "${document.querySelector("#player .lines").textContent}"` : ""}, screen ${innerWidth}x${innerHeight}`);

@@ -15,8 +15,14 @@ jobs:
         run: |
           bash iphone/build.sh iphoneos "$PWD/out/Payload"
           (cd out && zip -qr anichip.ipa Payload)
+          node iphone/pack.mjs out/Payload/anichip.app/www out/anichip-iphone.json
       - uses: actions/upload-artifact@v4
-        with: { name: ipa, path: out/anichip.ipa, retention-days: 7 }
+        with:
+          name: ipa
+          path: |
+            out/anichip.ipa
+            out/anichip-iphone.json
+          retention-days: 7
       - name: Play a video on a simulated iPhone
         run: |
           bash iphone/build.sh iphonesimulator "$PWD/sim"
@@ -34,6 +40,28 @@ jobs:
           shot show '^#/show/.* [0-9]{3,} letters'
           shot player 'video [2-9].*subtitle "This'
           cat "$log"; cp "$log" shots/
+      - name: Update the app from inside it
+        run: |
+          key=$(node iphone/test-updates.mjs out/anichip-iphone.json updates)
+          id=$(xcrun simctl list devices booted -j | jq -r '[.devices[][]][0].udid')
+          app=io.github.rafaelchipitelli.anichip
+          log="$(xcrun simctl get_app_container "$id" $app data)/Documents/log.txt"
+          own=$(node -p "require('./package.json').version")
+          try() { # <which update> <what has to be in the log> <seconds>
+            xcrun simctl terminate "$id" $app || true
+            rm -f "$log"
+            xcrun simctl launch "$id" $app -test update -updates "file://$PWD/updates/$1" -key "$key"
+            for _ in $(seq "$3"); do grep -qE "$2" "$log" 2> /dev/null && break; sleep 1; done
+            sleep 2; xcrun simctl io "$id" screenshot "shots/update-$1.png"
+            echo "== $1"; cat "$log"; cat "$log" >> shots/updates.txt
+            grep -qE "$2" "$log"
+          }
+          try good 'runs 99\.0\.0, offered nothing' 40
+          try altered 'not signed by anichip' 40
+          try pc 'Version 99\.1\.0 is out' 40
+          try broken "runs $own, offered nothing" 70
+          try broken "runs $own, offered nothing" 40 # it is not offered again
+          ! grep -q 'runs 99' "$log"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots, retention-days: 1 }

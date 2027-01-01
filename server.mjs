@@ -14,7 +14,7 @@ import { allTags, backdrops, browse, canImport, extras, favorite, favorites, for
 import { getReady, isPlaying, play, progress } from "./mpv.mjs";
 import { DATA, ROOT } from "./paths.mjs";
 import { explain, status, test } from "./status.mjs";
-import { startSync, stopSync, sync, syncChanges, syncFirst, syncState } from "./sync.mjs";
+import { startSync, stopSync, sync, syncChanges, syncFirst, syncState, synced } from "./sync.mjs";
 import { pick } from "./subtitles.mjs";
 import { check, update } from "./update.mjs";
 import { UA, dubbedShows, fetchText } from "./provider.mjs";
@@ -182,6 +182,8 @@ async function handle(req, res) {
     });
   }
 
+  // With `synced`, once what the other devices did is here, if that is on its way.
+  if (path === "/api/progress" && url.searchParams.has("synced")) await synced;
   if (path === "/api/progress") return json(res, { mpv: isThisComputer(req), shows: progress, favorites });
   // All the services as they are known, or, with POST, one of them tested now.
   if (path === "/api/status") {
@@ -294,7 +296,7 @@ createServer((req, res) => {
   const hosts = HOST === "0.0.0.0" ? lan : [HOST];
   warm();
   setInterval(warm, 10 * 60 * 1000);
-  sync();
+  syncFirst();
   library(); // ready, most times, when the window asks
   setInterval(syncChanges, 60 * 1000);
   console.log(`anichip listening on ${HOST}:${PORT}`);
