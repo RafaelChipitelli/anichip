@@ -229,7 +229,8 @@ enum Alerts {
     content.sound = .default
     content.userInfo = ["id": episode.id]
     let wait = at.map { UNTimeIntervalNotificationTrigger(timeInterval: max(1, $0 - Date().timeIntervalSince1970), repeats: false) }
-    center.add(UNNotificationRequest(identifier: episode.key, content: content, trigger: wait)) // takes the place of the one set before
+    center.removePendingNotificationRequests(withIdentifiers: [episode.key]) // one shown at once leaves the one set before
+    center.add(UNNotificationRequest(identifier: episode.key, content: content, trigger: wait))
   }
 
   static func check() async {
