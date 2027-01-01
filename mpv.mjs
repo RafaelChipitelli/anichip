@@ -146,14 +146,13 @@ const isReady = (key) => ready?.key === key && Date.now() - ready.at < READY_FOR
 export function getReady(...asked) {
   const key = asked.join();
   if (isReady(key)) return;
-  const file = prepare(...asked);
-  file.catch(() => {}); // the click tries again
-  ready = { key, at: Date.now(), file };
+  const mine = ready = { key, at: Date.now(), file: prepare(...asked) };
+  mine.file.catch(() => { if (ready === mine) ready = null; }); // the click tries again
 }
 function prepared(...asked) {
   const { file } = isReady(asked.join()) ? ready : {};
   ready = null;
-  return file ? file.catch(() => prepare(...asked)) : prepare(...asked);
+  return file ?? prepare(...asked);
 }
 // English subtitles are off over English voices, until the person turns them on in the player.
 const silent = (file, wanted) => file.dub && (wanted ?? "English") === "English";
@@ -204,6 +203,7 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
     // For the playlists in files: the addresses in them may be opened, and kept in the cache as from the internet.
     "--demuxer-lavf-o-append=protocol_whitelist=file,http,https,tcp,tls,crypto,data",
     "--cache=yes",
+    "--no-resume-playback", // mpv would take what it saved of any episode as of this one, as they all open the same file
     "--demuxer-lavf-analyzeduration=0.5", // enough to know the picture and the sound of these, in place of 5s
     "--",
     video,
@@ -264,12 +264,16 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
     let shown = null;
     let switching = false; // from the order to open it until mpv starts on it
     const language = () => (shown && shown !== opened ? shown : wanted); // another one picked in the player is the one to go on with
+    let asking = false; // from the press of the button until the episode is ready to open
     const openNext = async () => {
+      if (asking) return;
       const to = next;
+      asking = true;
       try {
         if (shown && shown !== opened) keepSubs ||= !opened;
         wanted = language();
         const file = await prepared(to.epId, wanted, wantDub);
+        if (current !== me) return; // closed meanwhile: the files are of another player now
         const noSubs = silent(file, wanted) && !keepSubs;
         opened = noSubs ? null : file.lang;
         store();
@@ -297,6 +301,8 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
       } catch {
         send("show-text", `Episode ${to.ep} did not open. Try again in a minute.`, 5000);
         send("script-message", "anichip-next", to.ep);
+      } finally {
+        asking = false;
       }
     };
 
@@ -336,7 +342,7 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
         resolve();
         if (others) addOthers().catch(() => {});
         // A minute before the ending, when the next one may be asked for.
-        if (next && next.ep !== ep && time > doneAt(duration, ending) - 60) getReady(next.epId, language(), wantDub);
+        if (next && !asking && next.ep !== ep && time > doneAt(duration, ending) - 60) getReady(next.epId, language(), wantDub);
       }
     });
   }));
