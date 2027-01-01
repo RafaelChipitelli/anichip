@@ -102,13 +102,15 @@ function poster(href, title, image, note, rank) {
 }
 // Empty covers while a list loads.
 const skeleton = () => el("div", { className: "posters", ariaHidden: true }, ...Array.from({ length: 12 }, () => el("div", { className: "poster bone" })));
-function seasonPoster({ malId, meta }, rank) {
+// What a cover shows: link, title, picture and the line under it.
+function seasonCard({ malId, meta }) {
   const note = meta.out === 0 ? premiere(meta.start)
     : meta.movie ? `Movie, ${meta.start.year}`
     : meta.next ? `Episode ${meta.next.episode} on ${airDate(meta.next)}`
     : [meta.total && countEpisodes(meta.total), (meta.season ?? meta.start)?.year].filter(Boolean).join(" · ");
-  return poster(`#/show/${malId}`, nameOf({ meta }), meta.cover, note, rank);
+  return [`#/show/${malId}`, nameOf({ meta }), meta.cover, note];
 }
+const seasonPoster = (show, rank) => poster(...seasonCard(show), rank);
 
 // Shows side by side in one line, moved by the arrows, by dragging with the mouse, or by touch.
 const rowPlaces = new Map(); // where each row was left, by page, for Back and for redraws
@@ -169,27 +171,88 @@ function posterRow(shows) {
 }
 
 const searchForm = document.getElementById("search");
-let typing;
+const onlyDubbed = () => /^#\/(dubbed|search\/[^/]*\/dub)$/.test(location.hash); // what is being looked at stays filtered
 function goSearch() {
-  clearTimeout(typing);
+  closeSuggestions();
   const q = searchForm.q.value.trim();
   if (q.length < 2) return;
-  const dub = /^#\/(dubbed|search\/[^/]*\/dub)$/.test(location.hash); // what is being looked at stays filtered
+  const dub = onlyDubbed();
   const hash = `#/search/${encodeURIComponent(q)}${dub ? "/dub" : ""}`;
   if (hash === location.hash) return;
-  // While typing, replace the entry, so Back leaves the search instead of undoing letters.
-  if (location.hash.startsWith("#/search/")) location.replace(hash);
-  else location.hash = hash;
+  location.hash = hash;
 }
-searchForm.addEventListener("submit", (e) => { e.preventDefault(); goSearch(); });
-searchForm.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(goSearch, 500); });
+
+// The shows that fit what is being typed, under the search box. Enter still opens all the results.
+const suggestBox = document.getElementById("suggest");
+const SUGGESTED = 6;
+let typing;
+let asked = 0; // only the answer to the last letters typed is shown
+let picked = -1; // the row chosen with the arrow keys
+function closeSuggestions() {
+  clearTimeout(typing);
+  asked++;
+  suggestBox.hidden = true;
+  searchForm.q.ariaExpanded = "false";
+  pick(-1);
+}
+function pick(n) {
+  picked = n;
+  [...suggestBox.children].forEach((row, i) => { row.ariaSelected = String(i === n); });
+  searchForm.q.setAttribute("aria-activedescendant", suggestBox.children[n]?.id ?? "");
+}
+async function suggest() {
+  const q = searchForm.q.value.trim();
+  if (q.length < 2) return closeSuggestions();
+  const turn = ++asked;
+  const dub = onlyDubbed();
+  const found = await api(`/api/search?q=${encodeURIComponent(q)}${dub ? "&dub" : ""}`).catch(() => []);
+  if (turn !== asked) return;
+  for (const r of found) if (r.id) rememberTitle(r.id, r.title, r.romaji);
+  remember("titles", titles);
+  remember("originals", originals);
+  // "fri" is more likely the start of Frieren than a word inside another title.
+  const starts = (r) => [r.title ?? r.meta.title, r.romaji ?? r.meta?.romaji].some((name) => name?.toLowerCase().startsWith(q.toLowerCase()));
+  const best = [...found.filter(starts), ...found.filter((r) => !starts(r))].slice(0, SUGGESTED);
+  const row = (href, ...children) => el("a", { href, role: "option", tabIndex: -1 }, ...children);
+  suggestBox.replaceChildren(
+    ...best.map((r) => {
+      const [href, title, image, note] = r.id ? providerCard(r, dub) : seasonCard(r);
+      return row(href, el("img", { src: image ?? "", alt: "" }), el("span", {}, el("b", { textContent: title }), el("small", { textContent: note })));
+    }),
+    row(`#/search/${encodeURIComponent(q)}${dub ? "/dub" : ""}`, found.length ? "See all results" : "Nothing found yet. Search anyway"));
+  [...suggestBox.children].forEach((node, i) => { node.id = `suggest-${i}`; });
+  suggestBox.hidden = false;
+  searchForm.q.ariaExpanded = "true";
+  pick(-1);
+}
+searchForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const row = suggestBox.hidden ? null : suggestBox.children[picked];
+  if (row) row.click();
+  else goSearch();
+});
+searchForm.q.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(suggest, 300); });
+searchForm.q.addEventListener("keydown", (e) => {
+  if (suggestBox.hidden) return;
+  const count = suggestBox.children.length;
+  if (e.key === "ArrowDown") pick((picked + 1) % count);
+  else if (e.key === "ArrowUp") pick(picked <= 0 ? count - 1 : picked - 1);
+  else if (e.key === "Escape") closeSuggestions();
+  else return;
+  e.preventDefault();
+});
+searchForm.q.addEventListener("focus", suggest);
+searchForm.q.addEventListener("blur", closeSuggestions);
+suggestBox.addEventListener("pointerdown", (e) => e.preventDefault()); // the box keeps the focus until the click
+suggestBox.addEventListener("click", () => { closeSuggestions(); searchForm.q.blur(); });
 
 // A show as the video site lists it, with how much of it has an English dub.
-function providerPoster(r, dub) {
+function providerCard(r, dub) {
   const dubNote = !r.dub ? "" : r.dub >= r.count ? "English dub" : `English dub up to ${r.dub}`;
-  return poster(`#/anime/${r.id}${dub ? "/dub" : ""}`, pickName(r.title, r.romaji), r.cover,
-    [r.count && countEpisodes(r.count), dubNote].filter(Boolean).join(" · "));
+  return [`#/anime/${r.id}${dub ? "/dub" : ""}`, pickName(r.title, r.romaji), r.cover,
+    [r.count && countEpisodes(r.count), dubNote].filter(Boolean).join(" · ")];
 }
+const providerPoster = (r, dub) => poster(...providerCard(r, dub));
 
 // With `dub`, only the shows with an English dub: #/search/<text>/dub
 async function renderSearch(q, dub) {
@@ -1010,7 +1073,8 @@ function route(from) {
   const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   const page = { "": 0, latest: 1, popular: 2, season: 3, dubbed: 4, search: null, import: 0 }[parts[0]];
   document.querySelectorAll("nav a").forEach((a, i) => a.classList.toggle("on", i === page));
-  if (parts[0] !== "search") searchForm.q.value = "";
+  // The home draws itself again now and then, which must not wipe what is being typed.
+  if (parts[0] !== "search" && document.activeElement !== searchForm.q) searchForm.q.value = "";
   if (parts[0] === "anime" && parts[1]) return renderShow({ id: parts[1] }, parts[2] === "dub").catch(fail);
   if (parts[0] === "show" && parts[1]) return renderShow({ malId: parts[1] }).catch(fail);
   if (parts[0] === "latest") return renderLatest(parts[1] ?? "1").catch(fail);

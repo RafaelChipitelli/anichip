@@ -55,7 +55,7 @@ It works on Windows 10 and 11 (64-bit) and updates itself when you click **Updat
 | `9` `0` | Volume down or up |
 | `N` | Next episode |
 | `Enter` | Skip the opening or the ending |
-| `J` | Next subtitle language |
+| `J` | Choose the subtitles |
 | `V` | Hide or show subtitles |
 | `Q` | Close and save your place |
 
@@ -66,7 +66,7 @@ It works on Windows 10 and 11 (64-bit) and updates itself when you click **Updat
 
 Click the gear at the top right. **Subtitles** is the language for every show, and **Anime titles** changes the names everywhere: *Frieren: Beyond Journey's End* or *Sousou no Frieren*.
 
-To change the subtitles during an episode, press `J`. When an episode does not have your language, it opens in English and the app tells you.
+To change the subtitles during an episode, click their name next to the full screen button, or press `J`, and pick from the list. When an episode does not have your language, it opens in English and the app tells you.
 
 </details>
 
@@ -75,7 +75,7 @@ To change the subtitles during an episode, press `J`. When an episode does not h
 
 On the page of a show, choose **Original** or **English dub** above the episodes. anichip remembers it for that show. New shows are often dubbed some episodes later: those not dubbed yet open in the original audio.
 
-To find only dubbed shows, open **Dubbed**, or choose **English dub** in the results of a search. English subtitles start hidden over an English dub. Press `J` to show them.
+To find only dubbed shows, open **Dubbed**, or choose **English dub** in the results of a search. English subtitles start hidden over an English dub. To show them, pick them from the list of subtitles.
 
 </details>
 

@@ -102,7 +102,7 @@ async function prepare(epId, wanted, wantDub) {
   ]);
   return { video, audio, files, referer, times, dub, lang: subtitle?.lang ?? null };
 }
-// English subtitles are off over English voices, until the person turns them on with J.
+// English subtitles are off over English voices, until the person turns them on in the player.
 const silent = (file, wanted) => file.dub && (wanted ?? "English") === "English";
 const NO_DUB = (ep) => `Episode ${ep} has no English dub yet, so it is in the original audio.`;
 
@@ -203,7 +203,7 @@ export async function play(id, title, ep, epId, { wanted, name = title, dub: wan
     const openNext = async () => {
       const to = next;
       try {
-        // Another language picked with J is the one to go on with.
+        // Another language picked in the player is the one to go on with.
         if (shown && shown !== opened) {
           keepSubs ||= !opened;
           wanted = shown;

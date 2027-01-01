@@ -59,6 +59,14 @@ nav a:hover { color: var(--text); }
 nav a.on { color: var(--text); font-weight: 600; }
 header form { position: relative; flex: 0 1 360px; min-width: 0; margin-left: auto; }
 header form::before { content: ""; position: absolute; left: 10px; top: 50%; width: 16px; height: 16px; margin-top: -8px; background: var(--muted); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5L20.5 20.5'/%3E%3C/svg%3E") center / contain; }
+#suggest { position: absolute; top: calc(100% + 8px); right: 0; width: min(400px, 100vw - 2 * var(--gutter)); max-height: calc(100dvh - 80px); padding: 6px; overflow-y: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 18px 50px #000000a6; }
+#suggest a { display: flex; align-items: center; gap: 12px; padding: 6px; border-radius: 9px; color: var(--text); font-size: 14px; text-decoration: none; }
+#suggest a:hover, #suggest a[aria-selected="true"] { background: var(--fill-2); }
+#suggest a:last-child { justify-content: center; padding: 10px; color: var(--muted); font-size: 13px; }
+#suggest img { flex: none; width: 42px; height: 60px; border-radius: 6px; background: var(--fill-2); object-fit: cover; }
+#suggest span { display: grid; gap: 3px; min-width: 0; }
+#suggest b { display: -webkit-box; overflow: hidden; font-weight: 600; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+#suggest small { color: var(--muted); font-size: 12px; }
 #gear { flex: none; width: var(--control); min-height: var(--control); margin-left: -8px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 20px; }
 #gear:hover, #gear:has(+ :popover-open) { background: var(--fill-2); color: var(--text); }
 .top:has(.hero) #gear { color: var(--text); }
@@ -345,6 +353,7 @@ summary { padding: 12px 0; cursor: pointer; }
 
 @media (max-width: 1000px) { .who { flex-wrap: wrap; } .who > div:nth-child(2) { flex-basis: 50%; } .stats { margin-left: 0; } }
 @media (max-width: 620px) {
+  #suggest { left: 0; right: auto; }
   :root { --pad: 12px; }
   header { flex-wrap: wrap; gap: 6px 8px; }
   header form { flex: 1 1 50%; }

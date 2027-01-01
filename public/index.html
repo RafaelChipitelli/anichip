@@ -13,7 +13,7 @@
     <a href="#/" class="brand"><img src="/app.ico" alt="">ani<b>chip</b></a>
     <nav><a href="#/">Continue</a><a href="#/latest">Latest</a><a href="#/popular">Popular</a><a href="#/season">Season</a><a href="#/dubbed">Dubbed</a></nav>
     <div id="update" hidden><span>New update available</span><button class="primary">Update now</button></div>
-    <form id="search"><input type="search" name="q" placeholder="Search anime" aria-label="Search anime"></form>
+    <form id="search" autocomplete="off"><input type="search" name="q" placeholder="Search anime" aria-label="Search anime" role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list" autocomplete="off" spellcheck="false"><div id="suggest" role="listbox" aria-label="Suggestions" hidden></div></form>
     <button id="gear" popovertarget="settings" aria-label="Settings" title="Settings"></button>
     <div id="settings" popover>
       <h2>Settings</h2>
