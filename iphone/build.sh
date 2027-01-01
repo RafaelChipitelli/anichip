@@ -13,7 +13,8 @@ xcrun -sdk "$sdk" swiftc -O -parse-as-library -target "$target" App.swift -o "$a
 cp -R ../public "$app/www"
 cp ../{library,cache,provider,status,subtitles,sync}.mjs ../subtitle-lines.json ../node_modules/hls.js/dist/hls.min.js "$app/www/"
 cp -R www/. "$app/www/"
-sed "s/PLATFORM/$platform/" Info.plist > "$app/Info.plist"
+version=$(node -p "require('../package.json').version")
+sed "s/PLATFORM/$platform/; s/VERSION/$version/" Info.plist > "$app/Info.plist"
 for scale in 2 3; do
   sips -z $((60 * scale)) $((60 * scale)) ../images/icon.png --out "$app/icon60x60@${scale}x.png" > /dev/null
 done

@@ -1152,8 +1152,9 @@ async function renderSync() {
       el("p", { textContent: "Watch on one device and go on from the same place on another. Your history and favorites are kept in a private repository of yours on GitHub, and nowhere else." }),
       el("ol", {},
         el("li", {}, "On GitHub, have a ", el("b", { textContent: "private" }), ` repository named `, el("b", { textContent: SYNC_NAME }), ". ", link(`https://github.com/new?name=${SYNC_NAME}&visibility=private`, "Create it")),
-        el("li", {}, link("https://github.com/settings/personal-access-tokens/new", "Make a key"), " that opens only that repository, with ", el("b", { textContent: "Contents: Read and write" }), "."),
-        el("li", {}, "Paste it here, and do the same on the other device.")),
+        el("li", {}, link("https://github.com/settings/personal-access-tokens/new?name=anichip&expires_in=366&contents=write", "Make a key"), ". Under ", el("b", { textContent: "Repository access" }),
+          ", choose ", el("b", { textContent: "Only select repositories" }), " and that one. The rest is filled in: press ", el("b", { textContent: "Generate token" }), " and copy it."),
+        el("li", {}, "Paste it here, and do steps 2 and 3 on the other device.")),
       form, status));
   }
 }

@@ -47,7 +47,8 @@ To give your fork its own installer and updates, first:
 Then, for each version:
 
 1. Raise `version` in `package.json`.
-2. Run `installer/publish.ps1`. Installed copies offer the update the next time they open.
+2. Push it to `main`, and wait for "iPhone app" in the Actions of the repository.
+3. Run `installer/publish.ps1`. Installed copies offer the update the next time they open.
 
 ## Installer
 
@@ -62,6 +63,24 @@ installed app from a checkout.
 
 The screens of the installer and the uninstaller are drawn by the code in `installer/anichip.iss`. Over an
 installed copy it offers to update or repair it.
+
+## The iPhone app
+
+`iphone/` is the same app on an iPhone, with no computer behind it. `App.swift` shows the pages of `public/` in
+a web view and makes the requests a page cannot make. `library.mjs`, `provider.mjs` and the others run inside
+the page, unchanged; `iphone/www/` has only what is different there, such as the player and the touch.
+
+`node iphone/preview.mjs` opens it on the computer, inside the drawing of an iPhone, and loads it again when a file
+changes. What is watched there is kept in `.data/iphone`. `iphone/build.sh` makes the real app and needs a Mac:
+GitHub runs it on each push to `main` or `iphone-test`, and plays a video on a simulated iPhone. [IPHONE.md](IPHONE.md)
+shows how to install it.
+
+## The same history on every device
+
+`sync.mjs` keeps `history.json` in a private repository, `<user>/anichip-history`, through GitHub's API. Each device
+remembers how things were at its last sync, so a change made on either side is kept, also when something was
+removed. Two devices writing at once is refused by GitHub, and the second one joins what the first wrote. The key is in
+`.data/sync.json`. It is off until someone gives a key.
 
 ## Reaching it from the phone
 
@@ -95,7 +114,7 @@ terminal), and Safari in HTTPS-Only mode refuses it.
 - `mpv.mjs` is for the computer the server runs on: there, clicking an episode opens it in mpv
   (which must be on the PATH) at the best quality. The position is saved to
   `.data/progress.json` every 5 seconds and when mpv closes; the next click resumes there. An
-  episode counts as watched when its ending starts, or at 90%. Other devices keep the browser player, with their own history.
+  episode counts as watched when its ending starts, or at 90%. Other devices that open this server in a browser keep the browser player, with their own history.
 - `player.lua` draws the controls in the mpv window, in place of mpv's own. The times of the opening and the ending come from
   the video site, and from [AniSkip](https://api.aniskip.com/api-docs) when it has none. "Next" loads the
   episode in the same mpv, so full screen, volume and the subtitle language stay.

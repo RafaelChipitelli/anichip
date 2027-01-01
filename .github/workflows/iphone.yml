@@ -1,7 +1,7 @@
-name: iPhone test
+name: iPhone app
 on:
   push:
-    branches: [iphone-test]
+    branches: [main, iphone-test]
 permissions:
   contents: read
 jobs:

@@ -1,4 +1,4 @@
-// The iPhone test of anichip: a web view with the page in www/, and the requests it cannot make
+// anichip on the iPhone: a web view with the page in www/, and the requests it cannot make
 // itself. Websites refuse a page of another origin, and a page cannot set Referer.
 import AVFoundation
 import UIKit

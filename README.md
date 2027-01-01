@@ -8,6 +8,8 @@
 
 ### <picture><img src="images/download.svg" width="24" align="absmiddle" alt=""></picture> [Download for Windows](https://github.com/RafaelChipitelli/anichip/releases/latest/download/anichip-setup.exe)
 
+Also [on the iPhone](IPHONE.md), if you have a Windows computer to install it with.
+
 Free and open source. No account, no ads in the app, nothing else to install.
 
 </div>
@@ -36,7 +38,8 @@ It works on Windows 10 and 11 (64-bit) and updates itself when you click **Updat
 - **Search** by any name, or browse by year and tag, from 1940 to what is only announced.
 - **Favorites**, in a row of their own on the home screen.
 - **Watch history**: how many shows, episodes and hours you have watched.
-- **Your history stays on your computer.**
+- **On your iPhone too**, going on from where you stopped on the computer.
+- **Your history stays on your computer**, unless you turn on sync. Then it is also in a private place of your own.
 
 ![Episodes of a show, with the original audio or the English dub, and icons that open it on other sites](images/episodes.jpg)
 
@@ -47,6 +50,14 @@ It works on Windows 10 and 11 (64-bit) and updates itself when you click **Updat
 | Browse each season | Find what is dubbed |
 |---|---|
 | ![Shows of a season, with filters by year and tag](images/season.jpg) | ![Shows with an English dub](images/dubbed.jpg) |
+
+## On your iPhone
+
+![anichip on an iPhone: the home, a show and the episodes](images/iphone.jpg)
+
+The same anichip, on the phone itself: the computer can be off. It is not in the App Store, so you install it with a cable, and connect it again every 7 days to renew it. **[How to install it, step by step](IPHONE.md)**
+
+To go on from the same episode on both, **[link the computer and the iPhone](IPHONE.md#link-the-computer-and-the-iphone)**.
 
 ## Good to know while watching
 
