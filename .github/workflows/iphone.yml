@@ -92,10 +92,8 @@ jobs:
           rm -f "$data/Documents/log.txt"
           # With a Client ID, and a sign-in that was not started there, which has to be refused.
           echo '{"client":"test"}' > "$data/Library/Application Support/anichip/mal.json"
-          xcrun simctl launch "$id" $app -test mal
-          sleep 8
-          xcrun simctl openurl "$id" 'anichip://mal?code=x&state=wrong'
-          for _ in $(seq 20); do grep -q 'api/mal' "$data/Documents/log.txt" 2> /dev/null && break; sleep 1; done
+          xcrun simctl launch "$id" $app -test mal -back 'anichip://mal?code=x&state=wrong'
+          for _ in $(seq 30); do grep -q 'api/mal' "$data/Documents/log.txt" 2> /dev/null && break; sleep 1; done
           xcrun simctl io "$id" screenshot shots/mal.png
           cat "$data/Documents/log.txt"
           grep -q 'api/mal: Error: This sign-in was not started here' "$data/Documents/log.txt"

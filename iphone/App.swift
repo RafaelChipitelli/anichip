@@ -33,6 +33,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     window = UIWindow(frame: UIScreen.main.bounds)
     window?.rootViewController = PageController()
     window?.makeKeyAndVisible()
+    #if targetEnvironment(simulator) // iOS asks before it opens an address in an app, and nobody is there to answer
+    if let back = UserDefaults.standard.string(forKey: "back").flatMap({ URL(string: $0) }) { (window?.rootViewController as? PageController)?.signedIn(back) }
+    #endif
   }
 
   func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
