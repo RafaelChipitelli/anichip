@@ -88,13 +88,13 @@ function readCues(vtt) {
   });
 }
 
-// hls.js asks for the real addresses; this sends them through the app. Only the playlists want the
-// site of the player as referer.
+// hls.js asks for the real addresses; this sends them through the app. Without the site of the player
+// as referer some pieces of the video are refused.
 function loaderFor(referer, UA) {
   return class extends Hls.DefaultConfig.loader {
     load(context, config, callbacks) {
       const real = context.url;
-      context.url = via(real, { headers: { "User-Agent": UA, ...(!context.frag && referer && { Referer: referer }) } });
+      context.url = via(real, { headers: { "User-Agent": UA, ...(referer && { Referer: referer }) } });
       super.load(context, config, {
         ...callbacks,
         onSuccess: (response, stats, ctx, details) => {
