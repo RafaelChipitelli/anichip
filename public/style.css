@@ -425,15 +425,22 @@ summary { padding: 12px 0; cursor: pointer; }
 #menu hr { margin: 6px 4px; border: 0; border-top: 1px solid var(--line); }
 
 /* The score, as ten stars */
-#rate { width: min(440px, 100vw - 32px); padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--text); text-align: center; box-shadow: 0 18px 50px #000000a6; }
+#rate { --tint: #3a3a42; width: min(520px, 100vw - 32px); padding: 20px; border: 1px solid var(--line); border-radius: 20px; outline: 0; background: linear-gradient(color-mix(in oklab, var(--tint) 24%, var(--panel)), var(--panel)); color: var(--text); overflow: hidden; box-shadow: 0 18px 50px #000000a6; }
 #rate::backdrop { background: #000000a6; }
-#rate h2 { display: block; margin: 0 0 14px; font-size: 17px; text-wrap: balance; }
-#rate .ten { display: flex; }
-#rate .ten button { flex: 1; min-width: 0; height: 44px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--fill-3); font-size: 26px; }
+#rate .art { position: absolute; inset: 0 0 auto auto; z-index: -1; width: 78%; height: 190px; object-fit: cover; opacity: .5; mask: linear-gradient(270deg, #000 30%, #0000), linear-gradient(#000 35%, #0000 96%); mask-composite: intersect; }
+#rate .now { display: flex; align-items: flex-end; gap: 16px; }
+#rate .cover { flex: none; width: 92px; height: 136px; border-radius: 12px; object-fit: cover; box-shadow: 0 8px 24px #0009; }
+#rate .now > div:not(.cover) { display: grid; gap: 4px; flex: 1; min-width: 0; justify-items: start; }
+#rate h2 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0; font-size: 19px; line-height: 1.25; text-shadow: 0 1px 10px #000c; }
+#rate p { margin: 0; color: var(--text-2); font-size: 16px; }
+#rate .remove { min-height: 0; padding: 4px 0; border: 0; background: none; color: var(--muted); font-size: 14px; }
+#rate .remove:hover { color: var(--text); }
+#rate strong { flex: none; font-size: 84px; font-weight: 700; line-height: .84; letter-spacing: -.04em; text-align: right; font-variant-numeric: tabular-nums; text-shadow: 0 2px 18px #000c; }
+#rate strong small { margin-left: 6px; color: var(--text-2); font-size: 18px; font-weight: 500; letter-spacing: 0; }
+#rate .ten { display: flex; margin: 18px -6px -4px; touch-action: none; cursor: pointer; }
+#rate .ten button { flex: 1; min-width: 0; height: 52px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--fill-3); font-size: 38px; opacity: 1; transition: color .12s var(--ease); }
 #rate .ten .on { color: #ffd60a; }
-#rate .ten .on path { fill: currentColor; }
-#rate p { margin: 10px 0 18px; color: var(--text-2); }
-#rate .row { justify-content: center; }
+#rate[open] { animation: appear .18s ease-out; }
 .stats .rate { min-height: 0; height: auto; gap: 5px; padding: 0; border: 0; background: none; font-size: 17px; font-weight: 600; }
 .stats .rate .icon { color: #ffd60a; font-size: 16px; }
 

@@ -15,7 +15,7 @@ export { source, subtitleText } from "./videos.mjs";
 export { pick } from "./subtitles.mjs";
 export { explain };
 export { renew } from "./cache.mjs";
-export { syncChanges } from "./sync.mjs";
+export { sync, syncChanges } from "./sync.mjs";
 export { tellMal } from "./mal.mjs";
 
 const shelf = (shows) => ({ mpv: true, canImport: false, shows, favorites, notes });
@@ -62,7 +62,10 @@ const ROUTES = {
     await favorite({ ...q, malId: Number(q.malId) || null, on: q.on === "true" });
     return favorites;
   },
-  note: (q) => note({ ...q, malId: Number(q.malId) || null }),
+  note: (q) => {
+    note({ ...q, malId: Number(q.malId) || null });
+    planSoon(2000); // no notification for one paused or dropped
+  },
   play: () => ({}), // the PC gets the next episode ready; the player here is in phone.js
   // App.swift gets the new version of the pages. When it has to change itself, it is installed from the PC.
   update: async (_, method) => {

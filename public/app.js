@@ -811,7 +811,7 @@ function isFavorite({ id, malId }) {
 // What the person said of a show (notes.mjs): { state, score }. Watching it after that is enough to go on with it.
 function noteOf({ id, malId }, mine) {
   const said = shelf.notes[malId] ?? shelf.notes[id] ?? {};
-  return { state: said.stateAt >= (mine?.updatedAt ?? 0) ? said.state : null, score: said.score ?? null };
+  return { state: mine && said.stateAt >= mine.updatedAt ? said.state : null, score: said.score ?? null };
 }
 const STATES = { paused: "Paused", dropped: "Dropped" };
 const isFinished = ({ eps, meta }) => Boolean(meta?.total) && Object.values(eps).filter((e) => e.done).length >= meta.total;
@@ -820,7 +820,7 @@ async function setState({ id, malId, mine }, state) {
   const say = (to) => change("/api/note", { ...(id && { id }), ...(malId && { malId }), state: to ?? "" });
   if (!(await say(state))) return;
   const name = nameOf(mine);
-  notify(state ? `${name} is ${state}. Your place in it is kept.` : `${name} is back in Continue watching.`, false, () => say(was));
+  notify(state ? `${name} is ${state}. Your place in it is kept.` : `${name} is not ${was} anymore.`, false, () => say(was));
 }
 
 // The score from 1 to 10, as ten stars.
@@ -836,28 +836,44 @@ function rate(show) {
     const name = nameOf(mine ?? { title });
     if (await change("/api/note", { ...(id && { id }), ...(malId && { malId }), score: n })) notify(n ? `${name}: ${n} out of 10.` : `${name} has no score now.`);
   };
+  const meta = mine?.meta ?? (opened?.show.malId === malId ? opened?.show.meta : null);
+  const look = mine ?? { title, meta };
+  const big = el("strong");
   const word = el("p");
-  const stars = SCORES.map((text, i) => button("", `${i + 1} out of 10, ${text}`, () => give(i + 1), icon("star")));
+  const stars = SCORES.map((text, i) => button("", `${i + 1} out of 10, ${text}`, () => {}, icon("rate")));
   const draw = (n) => {
     stars.forEach((b, i) => b.classList.toggle("on", i < n));
-    word.replaceChildren(...(n ? [el("b", { textContent: n }), ` ${SCORES[n - 1]}`] : ["Choose from 1 to 10"]));
+    big.style.visibility = n ? "" : "hidden";
+    big.replaceChildren(String(n ?? 0), el("small", { textContent: "/ 10" }));
+    word.textContent = n ? SCORES[n - 1] : "Choose from 1 to 10";
   };
-  stars.forEach((b, i) => {
-    b.addEventListener("pointerenter", () => draw(i + 1));
-    b.addEventListener("focus", () => draw(i + 1));
-  });
   const row = el("div", { className: "ten" }, ...stars);
-  row.addEventListener("pointerleave", () => draw(now));
+  // A finger slides over the stars, and the one where it is lifted counts.
+  const at = ({ clientX }) => {
+    const { left, width } = row.getBoundingClientRect();
+    return Math.min(10, Math.max(1, Math.ceil(((clientX - left) / width) * 10)));
+  };
+  let from = null;
+  row.addEventListener("pointerdown", (e) => { from = e.clientX; draw(at(e)); });
+  row.addEventListener("pointermove", (e) => draw(at(e)));
+  row.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") draw(now); });
+  row.addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse" && from !== null && Math.abs(e.clientX - from) > 8) give(at(e)); });
+  row.addEventListener("click", (e) => { if (rateBox.open) give(e.detail ? at(e) : stars.indexOf(e.target.closest("button")) + 1); });
+  row.addEventListener("focusin", (e) => { if (from === null) draw(stars.indexOf(e.target) + 1); });
   row.addEventListener("keydown", (e) => {
     const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
     if (!way) return;
     e.preventDefault();
     stars[Math.min(9, Math.max(0, stars.indexOf(document.activeElement) + way))].focus();
   });
-  rateBox.replaceChildren(el("h2", { textContent: nameOf(mine ?? { title }) }), row, word,
-    el("div", { className: "row" }, ...(now ? [button("", "Remove score", () => give(0), "Remove score")] : []), button("", "Cancel", () => rateBox.close(), "Cancel")));
+  const art = meta?.banner ?? meta?.cover;
+  tinted(rateBox, meta).replaceChildren(
+    ...(art ? [el("img", { className: "art", src: art, alt: "" })] : []),
+    el("div", { className: "now" }, cover(look, "cover"),
+      el("div", {}, el("h2", { textContent: nameOf(look) }), word, ...(now ? [button("remove", "Remove score", () => give(0), "Remove score")] : [])), big),
+    row);
   rateBox.showModal();
-  if (now) stars[now - 1].focus({ preventScroll: true });
+  stars[(now ?? 1) - 1].focus({ preventScroll: true });
   draw(now);
 }
 // What the menus of a show and of its episodes have in common.

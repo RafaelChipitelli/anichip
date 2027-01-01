@@ -10,7 +10,7 @@ import { DATA } from "./paths.mjs";
 // `client` is the Client ID of an app registered at https://myanimelist.net/apiconfig, which may not be made
 // public. So it is not in the code: it is put in the file by hand, and sync.mjs takes it to the other devices.
 // Without one, the page does not show any of this.
-const FILE = join(DATA, "mal.json"); // { client } and { token, refresh, expires, user, since, told, last, notes, pulled }, or { back, secret } while signed out
+const FILE = join(DATA, "mal.json"); // { client } and { token, refresh, expires, user, since, told, last, scores, pulled }, or { back, secret } while signed out
 const API = "https://api.myanimelist.net/v2";
 const LOGIN = "https://myanimelist.net/v1/oauth2";
 const DAY = 24 * 60 * 60 * 1000;
@@ -66,7 +66,7 @@ export async function signIn(address) {
   const tokens = await getToken({ grant_type: "authorization_code", code: answer.get("code"), code_verifier: secret, redirect_uri: back });
   const { name } = await ask(tokens.token, "/users/@me");
   // What was watched until now is not sent, only what comes next. After a sign-in that ended by itself, it goes on from there.
-  const from = link.told && link.user === name ? { since: link.since, told: link.told, notes: link.notes }
+  const from = link.told && link.user === name ? { since: link.since, told: link.told, scores: link.scores }
     : { since: Date.now(), told: Object.fromEntries(shows().map(({ malId, top }) => [malId, top])) };
   link = { client: link.client, ...tokens, user: name, ...from };
   error = null;
@@ -74,23 +74,24 @@ export async function signIn(address) {
   write(FILE, link);
 }
 export function signOut() {
-  const { client, ended, user, since, told, notes: said } = link;
-  link = { client, ...(ended && { user, since, told, notes: said }) };
+  const { client, ended, user, since, told, scores } = link;
+  link = { client, ...(ended && { user, since, told, scores }) };
   error = null;
   write(FILE, link);
 }
 
 // The shows with something watched to the end: { malId, title, top, count, here }, where `top` is the last
-// episode, `here` says that it was played, and not only marked, and `at` is when.
+// episode, `here` says that it was played, and not only marked, `at` is when, and `state` is paused, dropped or null.
 const shows = () => Object.values(progress).flatMap(({ malId, title, eps, updatedAt: at }) => {
   const done = Object.keys(eps).filter((ep) => eps[ep].done && Number(ep) >= 1);
   if (!malId || !done.length) return [];
   const last = done.reduce((a, b) => (Number(b) > Number(a) ? b : a));
-  return [{ malId, title, top: Math.floor(Number(last)), count: done.length, here: eps[last].duration > 0, at }];
+  return [{ malId, title, top: Math.floor(Number(last)), count: done.length, here: eps[last].duration > 0, at, state: stateOf(malId, at) }];
 }).sort((a, b) => a.top - b.top); // of a show saved twice, the one further on counts
 
+const STATES = { paused: "on_hold", dropped: "dropped" };
 // What to change in an entry of the list, or null for nothing.
-export function change({ top, count, here, at }, { num_episodes: total = 0, my_list_status: mine }) {
+export function change({ top, count, here, at, state }, { num_episodes: total = 0, my_list_status: mine }) {
   // AniList keeps in one season what MyAnimeList may have in two, and then the episodes go past its total.
   const watched = total && top > total ? Math.min(count, total) : top;
   if (watched <= (mine?.num_episodes_watched ?? 0) || mine?.status === "completed" || mine?.is_rewatching) return null;
@@ -98,7 +99,7 @@ export function change({ top, count, here, at }, { num_episodes: total = 0, my_l
   const ends = Boolean(total) && watched >= total;
   return {
     num_watched_episodes: watched,
-    status: ends ? "completed" : "watching",
+    status: ends ? "completed" : STATES[state] ?? "watching",
     ...(here && watched === 1 && !mine?.start_date && { start_date: day }),
     ...(here && ends && !mine?.finish_date && { finish_date: day }),
   };
@@ -106,7 +107,6 @@ export function change({ top, count, here, at }, { num_episodes: total = 0, my_l
 
 // The same for what is said of a show: `want` has the state (of one paused, dropped, or gone on with) and the score
 // that MyAnimeList was not told of, and `show` is what was watched of it here.
-const STATES = { paused: "on_hold", dropped: "dropped" };
 export function changeNote(want, show, { num_episodes: total = 0, my_list_status: mine }) {
   const sent = {};
   if ("score" in want && (want.score ?? 0) !== (mine?.score ?? 0)) sent.score = want.score ?? 0;
@@ -122,22 +122,19 @@ export function changeNote(want, show, { num_episodes: total = 0, my_list_status
   }
   return sent;
 }
-// What was said since the sign-in and is not there yet: [{ malId, want }].
+// What was said since the sign-in and is not there yet: [{ malId, want, at }], where `at` has the time of each part.
 function unsaid() {
-  const at = {};
-  for (const { malId, updatedAt } of Object.values(progress)) if (malId) at[malId] = Math.max(at[malId] ?? 0, updatedAt);
-  return Object.entries(notes).flatMap(([key, { stateAt, score, scoreAt }]) => {
-    const told = link.notes?.[key] ?? {};
-    const state = stateOf(key, at[key]);
-    const want = {
-      ...(stateAt > link.since && state !== (told.state ?? null) && { state }),
-      ...(scoreAt > link.since && score !== (told.score ?? null) && { score }),
-    };
-    return Number(key) && Object.keys(want).length ? [{ malId: Number(key), want }] : [];
+  const watched = {};
+  for (const { malId, updatedAt } of Object.values(progress)) if (malId) watched[malId] = Math.max(watched[malId] ?? 0, updatedAt);
+  return Object.entries(notes).flatMap(([key, n]) => {
+    const parts = ["state", "score"].filter((part) => n[`${part}At`] > link.since && n[`${part}Sent`] !== n[`${part}At`]
+      && !(part === "state" && n.state !== stateOf(key, watched[key]))); // watched after that: the next episode goes on with it there
+    const of = (what) => Object.fromEntries(parts.map((part) => [part, n[what(part)]]));
+    return Number(key) && parts.length ? [{ malId: Number(key), want: of((part) => part), at: of((part) => `${part}At`) }] : [];
   });
 }
-const tell = (malId, want) => { ((link.notes ??= {})[malId] ??= {}); Object.assign(link.notes[malId], want); };
-// The scores as they are on MyAnimeList, except where one given here is still on its way there.
+// The scores changed on MyAnimeList since the last time, which is in `link.scores`. The entry says when it last
+// changed, but not if that was the score, so its time only counts the first time.
 async function pull() {
   const mine = link;
   const list = [];
@@ -148,10 +145,16 @@ async function pull() {
   }
   if (link !== mine) return;
   const going = new Set(unsaid().filter(({ want }) => "score" in want).map(({ malId }) => malId));
-  for (const { node: { id }, list_status: { score, updated_at: at } } of list) {
-    if (going.has(id) || (!score && !notes[id]?.score)) continue;
-    if ((notes[id]?.score ?? 0) !== score) notes[id] = { ...notes[id], score: score || null, scoreAt: Date.parse(at) || Date.now() };
-    tell(id, { score: score || null });
+  const scores = (link.scores ??= {});
+  for (const { node: { id }, list_status: { score, updated_at: changed } } of list) {
+    if (going.has(id)) continue;
+    const { score: here = null, scoreAt = 0 } = notes[id] ?? {};
+    const at = Date.parse(changed) || Date.now();
+    const isNew = id in scores ? score !== scores[id] : score && at > scoreAt;
+    scores[id] = score;
+    if (!isNew || (here ?? 0) === score) continue;
+    const time = Math.max(at, scoreAt + 1);
+    notes[id] = { ...notes[id], score: score || null, scoreAt: time, scoreSent: time };
   }
   link.pulled = Date.now();
   saveNotes();
@@ -199,10 +202,12 @@ async function send() {
     write(FILE, link);
     await pause();
   }
-  for (const { malId, want } of said.filter((n) => before[`note ${n.malId}`] === JSON.stringify(n.want))) {
+  for (const { malId, want, at } of said.filter((n) => before[`note ${n.malId}`] === JSON.stringify(n.want))) {
     await patch(malId, (entry) => changeNote(want, shows().findLast((s) => s.malId === malId), entry));
     if (link !== mine) return;
-    tell(malId, want);
+    for (const part of Object.keys(want)) if (notes[malId][`${part}At`] === at[part]) notes[malId][`${part}Sent`] = at[part];
+    if ("score" in want) (link.scores ??= {})[malId] = want.score ?? 0;
+    saveNotes();
     write(FILE, link);
     await pause();
   }

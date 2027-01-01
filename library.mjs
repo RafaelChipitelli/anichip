@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { REFRESH, keep, peek, put } from "./cache.mjs";
 import { isPlaying, persist, progress, write } from "./mpv.mjs";
-import { stateOf } from "./notes.mjs";
+import { endState, keepState, moveNote, stateOf } from "./notes.mjs";
 import { DATA } from "./paths.mjs";
 import { ask, failure, isDown } from "./status.mjs";
 import { dubbed, episodes, find, knownMal, malId, onSite, savedEpisodes, search } from "./videos.mjs";
@@ -374,7 +374,9 @@ export async function mark({ id, title, ep, done }) {
   const at = list.indexOf(ep);
   if (at < 0) throw new Error(`Episode ${ep} not found.`);
   const eps = progress[id]?.eps ?? {};
-  unmarked = { id, show: structuredClone(progress[id]) };
+  const key = progress[id]?.malId ?? id;
+  const held = stateOf(key, progress[id]?.updatedAt) && key; // it is paused or dropped
+  unmarked = { id, show: structuredClone(progress[id]), held };
   if (done) {
     for (const e of list.slice(0, at + 1)) eps[e] = { time: 0, duration: 0, ...eps[e], done: true };
   } else {
@@ -383,15 +385,17 @@ export async function mark({ id, title, ep, done }) {
   const last = done ? ep : (list.slice(0, at).findLast((e) => eps[e]) ?? null);
   if (last === null) delete progress[id];
   else progress[id] = { ...progress[id], title, eps, last, updatedAt: Date.now() };
+  if (held && !done) keepState(held);
   persist();
 }
 
 // Takes back the last mark.
 export function unmark() {
   if (!unmarked) return;
-  const { id, show } = unmarked;
+  const { id, show, held } = unmarked;
   if (show) progress[id] = { ...show, updatedAt: Date.now() };
   else delete progress[id];
+  if (held) keepState(held);
   unmarked = null;
   persist();
 }
@@ -401,6 +405,7 @@ const forgotten = {};
 export function forget(id) {
   if (isPlaying(id)) throw new Error("This show is playing. Close the video first.");
   if (!progress[id]) return;
+  endState(progress[id].malId ?? id, progress[id].updatedAt);
   forgotten[id] = progress[id];
   delete progress[id];
   persist();
@@ -456,6 +461,7 @@ async function refresh() {
   await Promise.all(missing.map(async ([id, s]) => {
     try { s.malId = await malId(id); } catch (err) { console.error(`${id}: ${err.message}`); }
   }));
+  for (const [id, s] of shows) moveNote(id, s.malId);
   const ids = [...new Set([...shows.map(([, s]) => s.malId), ...favorites.map((f) => f.malId)])].filter(Boolean);
   if (ids.length && (missing.length || bare || Date.now() - refreshedAt > REFRESH)) {
     try {

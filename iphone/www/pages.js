@@ -228,7 +228,12 @@ addEventListener("touchcancel", pullEnd);
 // app comes back to the front.
 const syncNow = async () => (await engine).syncChanges();
 setInterval(syncNow, 60000);
-setInterval(async () => (await engine).tellMal(), 30000);
+let caughtUp; // as in server.mjs
+setInterval(async () => {
+  const { sync, tellMal } = await engine;
+  await (caughtUp ??= sync());
+  tellMal();
+}, 30000);
 // App.swift, when MyAnimeList opens the app after the sign-in.
 const signedIn = (address) => api("/api/mal", { method: "POST", body: address }).then(() => notify("Signed in to MyAnimeList."), notifyError);
 document.addEventListener("visibilitychange", () => {

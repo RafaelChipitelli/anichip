@@ -100,7 +100,13 @@ main.full { padding: 16px var(--gutter) 28px; gap: 22px; }
 .cards h3 a { padding: 12px 0; }
 .cards .go { width: 44px; min-height: 44px; }
 #menu button { min-height: 44px; font-size: 16px; }
-#rate { padding: 20px 12px; }
+/* The score comes from the bottom, as wide as the phone. */
+#rate { width: 100%; max-width: none; margin: auto 0 0; padding: 20px 18px calc(var(--bottom) + 10px); border-width: 1px 0 0; border-radius: 26px 26px 0 0; }
+#rate[open] { animation: rise .28s var(--ease); }
+@keyframes rise { from { transform: translateY(100%); } }
+#rate strong { font-size: 76px; }
+#rate .ten button { height: 56px; font-size: 36px; }
+#rate .remove { padding: 8px 0; }
 .stats div:has(.rate) { align-items: center; }
 .stats .rate { position: relative; font-size: 13px; }
 .stats .rate::after { content: ""; position: absolute; inset: -12px -14px -12px -70px; } /* more room for the finger */

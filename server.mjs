@@ -317,7 +317,8 @@ createServer((req, res) => {
   syncFirst();
   library(); // ready, most times, when the window asks
   setInterval(syncChanges, 60 * 1000);
-  setInterval(tellMal, 30 * 1000);
+  let caughtUp; // the scores of the other devices come before the ones of MyAnimeList
+  setInterval(() => (caughtUp ??= sync()).then(tellMal), 30 * 1000);
   console.log(`anichip listening on ${HOST}:${PORT}`);
   console.log("Open one of these once on the phone to log in (keep it private):");
   for (const h of hosts) console.log(`  http://${h}:${PORT}/login?key=${SECRET}`);
