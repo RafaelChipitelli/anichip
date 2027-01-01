@@ -17,9 +17,10 @@ Free and open source. No account, no ads in the app, nothing else to install.
 ## Start watching
 
 1. **[Download](https://github.com/RafaelChipitelli/anichip/releases/latest/download/anichip-setup.exe)** the installer and open it.
-2. If Windows says **"Windows protected your PC"**, click **More info**, then **Run anyway**. It says that about every installer without a paid certificate, and this is a free project.
-3. Click **Install**, then **Finish**. The video player comes with it, and it needs no administrator password.
-4. Find a show and click an episode.
+2. Click **Install**, then **Finish**.
+3. Find a show and click an episode.
+
+**Windows will probably stop you at first.** It shows a blue screen saying it does not recognize the app. That is because I have not paid for the certificate that puts a verified name on an installer: anichip is free, and I make it in my spare time. All the code is on this page, if you want to see what it does or build it yourself. To continue, click **More info**, then **Run anyway**.
 
 <div align="center"><img src="images/installer.png" width="520" alt="The installer, with the folder, the steps and the Install button"></div>
 
