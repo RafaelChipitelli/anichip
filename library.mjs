@@ -359,6 +359,7 @@ export function restore(id) {
 // id or by the provider's, so both are kept when there are both.
 const FAVORITES = join(DATA, "favorites.json");
 export const favorites = existsSync(FAVORITES) ? JSON.parse(readFileSync(FAVORITES, "utf8")) : [];
+export const saveFavorites = () => write(FAVORITES, favorites);
 export async function favorite({ id = null, malId: mal = null, title, on }) {
   const find = () => favorites.findIndex((f) => (mal && f.malId === mal) || (id && f.id === id));
   if (on) {
@@ -386,15 +387,17 @@ let refreshedAt = 0;
 export async function library() {
   const shows = Object.entries(progress);
   const missing = shows.filter(([, s]) => s.malId === undefined);
+  // Shows that came from another device have no details yet.
+  const bare = [...shows.map(([, s]) => s), ...favorites].some((s) => s.malId && s.meta === undefined);
   await Promise.all(missing.map(async ([id, s]) => {
     try { s.malId = await malId(id); } catch (err) { console.error(`${id}: ${err.message}`); }
   }));
   const ids = [...new Set([...shows.map(([, s]) => s.malId), ...favorites.map((f) => f.malId)])].filter(Boolean);
-  if (ids.length && (missing.length || Date.now() - refreshedAt > REFRESH)) {
+  if (ids.length && (missing.length || bare || Date.now() - refreshedAt > REFRESH)) {
     try {
       const found = await details(ids);
-      for (const [, s] of shows) s.meta = found.get(s.malId) ?? s.meta;
-      for (const f of favorites) f.meta = found.get(f.malId) ?? f.meta;
+      for (const [, s] of shows) s.meta = found.get(s.malId) ?? s.meta ?? null;
+      for (const f of favorites) f.meta = found.get(f.malId) ?? f.meta ?? null;
       refreshedAt = Date.now();
       persist();
       if (favorites.length) write(FAVORITES, favorites);

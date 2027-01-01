@@ -14,6 +14,7 @@ import { allTags, backdrops, browse, canImport, extras, favorite, favorites, for
 import { play, progress } from "./mpv.mjs";
 import { DATA, ROOT } from "./paths.mjs";
 import { explain, status, test } from "./status.mjs";
+import { startSync, stopSync, sync, syncChanges, syncFirst, syncState } from "./sync.mjs";
 import { pick } from "./subtitles.mjs";
 import { check, update } from "./update.mjs";
 import { UA, dubbedShows, episodes, fetchText, source } from "./provider.mjs";
@@ -217,6 +218,17 @@ async function handle(req, res) {
     await favorite({ id, malId: Number(malId) || null, title, on: on === "true" });
     return json(res, favorites);
   }
+  // The key comes in the body, so that it is in no address. POST without one syncs now; DELETE turns it off.
+  if (path === "/api/sync" && isThisComputer(req)) {
+    if (req.method === "POST") {
+      let key = "";
+      for await (const chunk of req) key += chunk;
+      await (key ? startSync(key) : sync());
+    }
+    if (req.method === "DELETE") stopSync();
+    return json(res, syncState());
+  }
+  if (path === "/api/library" && isThisComputer(req)) await syncFirst();
   if (path === "/api/library") return json(res, { mpv: isThisComputer(req), canImport: canImport(), shows: isThisComputer(req) ? await library() : {}, favorites });
   if (path === "/api/import" && isThisComputer(req)) {
     if (req.method !== "POST") return json(res, await importOptions());
@@ -264,6 +276,8 @@ createServer((req, res) => {
   const hosts = HOST === "0.0.0.0" ? lan : [HOST];
   warm();
   setInterval(warm, 10 * 60 * 1000);
+  sync();
+  setInterval(syncChanges, 3 * 60 * 1000);
   console.log(`anichip listening on ${HOST}:${PORT}`);
   console.log("Open one of these once on the phone to log in (keep it private):");
   for (const h of hosts) console.log(`  http://${h}:${PORT}/login?key=${SECRET}`);
