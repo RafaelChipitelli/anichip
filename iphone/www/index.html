@@ -4,16 +4,39 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>anichip</title>
-  <link rel="stylesheet" href="style.css">
-  <script src="buffer.js"></script>
-  <script src="hls.min.js"></script>
-  <script type="module" src="main.js"></script>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/phone.css">
+  <!-- library.mjs and the others are the ones of the PC, unchanged: what they use of Node is in node.mjs. -->
+  <script type="importmap">{ "imports": { "node:fs": "/node.mjs", "node:os": "/node.mjs", "node:path": "/node.mjs" } }</script>
+  <script src="/boot.js"></script>
 </head>
 <body>
-  <h1>ani<b>chip</b> <small>iPhone test</small></h1>
-  <form><input type="search" placeholder="Search anime" autocomplete="off" autocorrect="off" enterkeyhint="search"></form>
-  <video controls playsinline autoplay hidden></video>
-  <p id="status">Search for a show and tap an episode.</p>
-  <div id="list"></div>
+  <header>
+    <button id="back" aria-label="Back" hidden><svg viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg></button>
+    <a href="#/" class="brand"><img src="/app.ico" alt="">ani<b>chip</b></a>
+    <div id="update" hidden><span></span><button class="primary"></button></div>
+    <form id="search" autocomplete="off"><input type="search" name="q" placeholder="Search anime" aria-label="Search anime" role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list" autocomplete="off" autocorrect="off" enterkeyhint="search" spellcheck="false"><div id="suggest" role="listbox" aria-label="Suggestions" hidden></div></form>
+    <button id="gear" popovertarget="settings" aria-label="Settings"></button>
+    <div id="settings" popover>
+      <h2>Settings</h2>
+      <label>Anime titles<select id="names"><option value="english">English</option><option value="original">Original</option></select></label>
+      <label>Subtitles<select id="subs"></select></label>
+      <a href="#/stats">Watch history</a>
+      <a href="#/status">Service health<small></small></a>
+    </div>
+  </header>
+  <main id="view"></main>
+  <!-- The same order as on the PC: route() in app.js tells them apart by it. Icons of Tabler Icons (MIT). -->
+  <nav>
+    <a href="#/"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>Continue</a>
+    <a href="#/latest"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M10 9.2v5.6l4.6-2.8z"/></svg>Latest</a>
+    <a href="#/popular"><svg viewBox="0 0 24 24"><path d="M12 10.941c2.333 -3.308 .167 -7.823 -1 -8.941c0 3.395 -2.235 5.299 -3.667 6.706c-1.43 1.408 -2.333 3.294 -2.333 5.588c0 3.704 3.134 6.706 7 6.706c3.866 0 7 -3.002 7 -6.706c0 -1.712 -1.232 -4.403 -2.333 -5.588c-2.084 3.353 -3.257 3.353 -4.667 2.235"/></svg>Popular</a>
+    <a href="#/season"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></svg>Season</a>
+    <a href="#/dubbed"><svg viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v5a3 3 0 0 1 -6 0zM5 10a7 7 0 0 0 14 0M8 21h8M12 17v4"/></svg>Dubbed</a>
+  </nav>
+  <p id="toast" role="status" hidden></p>
+  <script src="/hls.min.js"></script>
+  <script src="/app.js"></script>
+  <script src="/phone.js"></script>
 </body>
 </html>

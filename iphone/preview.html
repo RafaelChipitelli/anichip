@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>anichip on an iPhone</title>
+<link rel="icon" href="/app.ico">
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #2a2a2e; }
+  #phone { position: absolute; top: 50%; left: 50%; width: 393px; height: 852px; padding: 12px; border-radius: 67px; background: #050505; box-shadow: 0 0 0 3px #77777d, 0 0 0 5px #3b3b40, 0 30px 80px #0009; }
+  #phone.side { width: 852px; height: 393px; }
+  iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 55px; background: #0b0b0c; }
+  /* The camera, the clock and the line at the bottom, which belong to the iPhone and not to the app. */
+  i, time, u { position: absolute; z-index: 1; pointer-events: none; }
+  i { top: 23px; left: 50%; width: 122px; height: 36px; margin-left: -61px; border-radius: 20px; background: #000; }
+  time { top: 31px; left: 58px; color: #fff; font: 600 16px -apple-system, "Segoe UI", sans-serif; }
+  u { bottom: 20px; left: 50%; width: 140px; height: 5px; margin-left: -70px; border-radius: 3px; background: #fff; }
+  .side i { top: 50%; left: 23px; width: 36px; height: 122px; margin: -61px 0 0; }
+  .side time, .side u { display: none; }
+</style>
+</head>
+<body>
+<div id="phone"><iframe src="/index.html" allow="autoplay"></iframe><i></i><time></time><u></u></div>
+<script>
+  const phone = document.getElementById("phone");
+  const page = phone.querySelector("iframe");
+  // The whole iPhone always fits in the window.
+  const fit = () => {
+    const k = Math.min(1, (innerWidth - 24) / phone.offsetWidth, (innerHeight - 24) / phone.offsetHeight);
+    phone.style.transform = `translate(-50%, -50%) scale(${k})`;
+  };
+  window.turn = (on) => { phone.classList.toggle("side", on); fit(); };
+  addEventListener("resize", fit);
+  fit();
+  const tick = () => { phone.querySelector("time").textContent = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).slice(0, -3); };
+  tick();
+  setInterval(tick, 5000);
+  new EventSource("/changes").onmessage = () => { turn(false); page.contentWindow.location.reload(); };
+</script>
+</body>
+</html>
