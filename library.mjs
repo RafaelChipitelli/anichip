@@ -3,12 +3,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { REFRESH, keep, put } from "./cache.mjs";
+import { REFRESH, keep, peek, put } from "./cache.mjs";
 import { isPlaying, persist, progress, write } from "./mpv.mjs";
 import { DATA } from "./paths.mjs";
-import { search } from "./provider.mjs";
 import { ask, failure, isDown } from "./status.mjs";
-import { dubbed, episodes, find, malId, onSite } from "./videos.mjs";
+import { dubbed, episodes, find, knownMal, malId, onSite, savedEpisodes, search } from "./videos.mjs";
 
 const CONFIG = join(DATA, "config.json");
 const HISTORY = join(homedir(), ".local", "state", "ani-cli", "ani-hsts");
@@ -194,24 +193,44 @@ export async function searchShows(query, dub = false) {
 // One show, by its provider id or its MAL id: { id, title, malId, meta, episodes, dub }, where dub is
 // how many episodes have an English dub.
 // The provider id is null when the show is not out yet or the provider does not have it.
-export async function show({ id = null, malId: mal = null }) {
-  let title = progress[id]?.title ?? null;
-  mal ??= progress[id]?.malId ?? (await malId(id));
+export async function show(asked) {
+  let { id, title, mal } = known(asked);
+  // With the id known, the episodes need not wait for the details. An error counts only at the end.
+  const begun = id && parts(id);
+  if (begun) begun.catch(() => {});
+  mal ??= await malId(id);
   const meta = mal
     ? await keep(mal, async () => (await details([mal])).get(mal) ?? null).catch((err) => {
         console.error(err.message);
         return progress[id]?.meta ?? null;
       })
     : null;
-  // The history may have it under another id: of the site, or of the backup.
-  const saved = mal && !progress[id] && Object.entries(progress).find(([key, s]) => s.malId === mal || key === `mal-${mal}`);
-  if (saved) [id, { title }] = saved;
+  const first = id;
+  ({ id, title } = known({ id, malId: mal }));
   if (!id && meta && meta.out !== 0) {
     const found = await find(mal, meta);
     if (found) ({ id, title } = found);
   }
-  const [list, dub] = id ? await Promise.all([episodes(id), dubbed(id).catch(() => null)]) : [[], null];
+  const [list, dub] = !id ? [[], null] : await (id === first ? begun : parts(id));
   return { id, title, malId: mal, meta, episodes: list, dub };
+}
+const parts = (id) => Promise.all([episodes(id), dubbed(id).catch(() => null)]);
+
+// What is saved of show(), at once, to show while that asks the sites. Episodes are null when not saved.
+export function savedShow(asked) {
+  const { id, title, mal } = known(asked);
+  const meta = (mal && peek(mal)) ?? progress[id]?.meta ?? null;
+  const { list, dub } = id ? savedEpisodes(id) : { list: meta?.out === 0 ? [] : null, dub: null };
+  return { id, title, malId: mal, meta, episodes: list, dub };
+}
+function known({ id = null, malId: mal = null }) {
+  mal ??= knownMal(id);
+  // The history may have it under another id: of the site, or of the backup.
+  const [other] = (mal && !progress[id] && Object.entries(progress).find(([key, s]) => s.malId === mal || key === `mal-${mal}`)) || [];
+  id = other ?? id;
+  const place = mal && peek(`site ${mal}`);
+  id ??= place?.id ?? null;
+  return { id, title: progress[id]?.title ?? (place?.id === id ? place?.title : null) ?? null, mal };
 }
 
 async function aniZip(mal) {

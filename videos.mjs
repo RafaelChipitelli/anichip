@@ -1,7 +1,7 @@
 // Where the episodes come from: the site of provider.mjs and, when that one fails, miruro.mjs.
 // A show keeps its id of the site whoever answers, so the history does not notice. One that was first
 // opened from the backup is "mal-<MAL id>".
-import { keep, peek, put } from "./cache.mjs";
+import { REFRESH, keep, peek, put } from "./cache.mjs";
 import * as spare from "./miruro.mjs";
 import { progress } from "./mpv.mjs";
 import * as site from "./provider.mjs";
@@ -29,22 +29,50 @@ async function either(keys, first, second, enough = Boolean) {
 }
 
 const ownMal = (id) => Number(id?.match(/^mal-(\d+)$/)?.[1]) || null;
+export const knownMal = (id) => ownMal(id) ?? progress[id]?.malId ?? peek(`mal ${id}`);
 export async function malId(id) {
-  const known = ownMal(id) ?? progress[id]?.malId ?? peek(`mal ${id}`);
+  const known = knownMal(id);
   if (known) return known;
   const found = await site.malId(id);
   if (found) put(`mal ${id}`, found);
   return found;
 }
 
-// The site's entry for a MAL id, by title. The id in the video address confirms the match.
-export async function onSite(mal, meta) {
-  for (const title of new Set([meta.title, meta.romaji, ...meta.synonyms.filter((t) => /^[\x20-\x7e]+$/.test(t)).slice(0, 3)])) {
-    for (const { id, title: name } of (await site.search(title)).slice(0, 3)) {
-      if ((await malId(id)) === mal) return { id, title: name };
+// As search() of provider.mjs. What was typed is asked again when Enter opens all the results.
+export const search = (query, dub = false) => keep(`find${dub ? " dub" : ""} ${query.trim().toLowerCase()}`, () => site.search(query, dub), REFRESH, true);
+
+// The same name, whatever the case, the spaces and the signs in it.
+const bare = (name) => (name ?? "").toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, "");
+// The site's entry for a MAL id, by title. The id in the video address confirms the match, which takes
+// two requests, so the results with the very name of the show are tried before the others.
+async function lookUp(mal, meta) {
+  const names = [meta.title, meta.romaji].map(bare).filter(Boolean);
+  const titles = [...new Set([meta.title, meta.romaji, ...meta.synonyms.filter((t) => /^[\x20-\x7e]+$/.test(t)).slice(0, 3)])].filter(Boolean);
+  const named = (r) => [r.title, r.romaji].some((t) => names.includes(bare(t)));
+  const confirmed = async (list) => {
+    for (const { id, title, dub } of list) {
+      if ((await malId(id)) !== mal) continue;
+      put(`dub ${id}`, dub);
+      return { id, title };
     }
+    return null;
+  };
+  for (const title of titles.slice(0, 2)) {
+    const found = await confirmed((await search(title)).filter(named).slice(0, 3));
+    if (found) return found;
+  }
+  for (const title of titles) {
+    const found = await confirmed((await search(title)).slice(0, 3));
+    if (found) return found;
   }
   return null;
+}
+export async function onSite(mal, meta) {
+  const known = peek(`site ${mal}`);
+  if (known) return known;
+  const found = await lookUp(mal, meta);
+  if (found) put(`site ${mal}`, found);
+  return found;
 }
 
 // The backup's entry for a show: { id, dub }.
@@ -66,26 +94,39 @@ export const find = (mal, meta) => either(["site"], () => onSite(mal, meta), asy
 async function siteId(id) {
   const mal = ownMal(id);
   const meta = mal && (progress[id]?.meta ?? peek(mal));
-  return mal ? meta && (await keep(`site ${mal}`, () => onSite(mal, meta)))?.id : id;
+  return mal ? meta && (await keep(`site ${mal}`, () => lookUp(mal, meta)))?.id : id;
 }
 
 const places = new Map(); // epId -> { id, ep }
+const place = (id, list) => { for (const { epId, ep } of list) places.set(epId, { id, ep }); };
 export async function episodes(id) {
   const list = await either(["site"], async () => {
     const own = await siteId(id);
-    return own ? site.episodes(own) : [];
+    const found = own ? await site.episodes(own) : [];
+    const mal = knownMal(id);
+    if (own && !found.length && peek(`site ${mal}`)?.id === own) put(`site ${mal}`, null); // it has another id there now
+    return found;
   }, async () => {
     const own = (await onSpare(id)).id;
     return keep(`spare episodes ${own}`, () => spare.episodes(own));
   }, (found) => found.length > 0);
-  for (const { epId, ep } of list) places.set(epId, { id, ep });
+  place(id, list);
+  if (list.length) put(`list ${id}`, list);
   return list;
 }
 
-export const dubbed = (id) => either(["site"], async () => {
+// How many episodes have an English dub. That changes little, and the page that says it is a slow one.
+export const dubbed = (id) => keep(`dub ${id}`, () => either(["site"], async () => {
   const own = await siteId(id);
   return own ? site.dubbed(own) : null;
-}, async () => (await onSpare(id)).dub, (count) => count !== null);
+}, async () => (await onSpare(id)).dub, (count) => count !== null), REFRESH, true);
+
+// What is saved of a show's episodes() and dubbed(), however old; null for what is not.
+export function savedEpisodes(id) {
+  const list = peek(`list ${id}`);
+  if (list) place(id, list);
+  return { list, dub: peek(`dub ${id}`) };
+}
 
 // As source() of provider.mjs, with the text of the master playlist, which shows that the video is there.
 export async function source(epId, dub = false) {
