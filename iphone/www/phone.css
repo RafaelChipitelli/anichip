@@ -39,7 +39,7 @@ nav a.on { color: var(--text); }
 nav svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Pulling the page down loads it again, see pages.js. */
-#pull { position: fixed; top: calc(var(--head) + var(--top) + 10px); left: 50%; z-index: 29; display: grid; place-items: center; width: 40px; height: 40px; margin-left: -20px; border-radius: 50%; background: #26262af2; box-shadow: 0 2px 12px #0008; opacity: var(--far, 0); transform: scale(calc(.5 + var(--far, 0) / 2)); pointer-events: none; }
+#pull { position: fixed; top: calc(var(--head) + var(--top) + 10px); left: 50%; z-index: 80; display: grid; place-items: center; width: 40px; height: 40px; margin-left: -20px; border-radius: 50%; background: #26262af2; box-shadow: 0 2px 12px #0008; opacity: var(--far, 0); transform: scale(calc(.5 + var(--far, 0) / 2)); pointer-events: none; }
 #pull svg { width: 22px; height: 22px; fill: none; stroke: var(--text); stroke-width: 2.2; stroke-linecap: round; transform: rotate(calc(var(--far, 0) * 270deg)); }
 #pull:not(.held) { transition: opacity .25s var(--ease), transform .25s var(--ease); }
 #pull.busy svg { animation: pull .8s linear infinite; }
