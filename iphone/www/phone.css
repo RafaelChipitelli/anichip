@@ -26,14 +26,14 @@ header form { flex: 1; }
 #suggest small { font-size: 13px; }
 #toast { bottom: calc(var(--bar) + var(--bottom) + 14px); }
 
-nav { position: fixed; inset: auto 0 0; z-index: 30; display: grid; grid-template-columns: 1fr 1fr 1fr 2fr; margin: 0; padding-bottom: var(--bottom); border-top: 1px solid var(--line); background: #0b0b0ceb; backdrop-filter: saturate(1.6) blur(18px); }
-nav a, .top:has(.hero) nav a:not(.on) { display: grid; place-items: center; align-content: center; gap: 3px; height: var(--bar); padding: 0; color: var(--muted); font-size: 10.5px; font-weight: 500; }
+nav { position: fixed; inset: auto 0 0; z-index: 30; display: grid; grid-template-columns: repeat(4, 1fr); margin: 0; padding-bottom: var(--bottom); border-top: 1px solid var(--line); background: #0b0b0ceb; backdrop-filter: saturate(1.6) blur(18px); }
+nav a, .top:has(.hero) nav a:not(.on) { display: grid; place-items: center; align-content: center; gap: 3px; height: var(--bar); padding: 0; color: var(--muted); font-size: 11px; font-weight: 500; }
 nav a[href="#/popular"] { order: 1; }
 nav a[href="#/season"] { order: 2; }
 nav a[href="#/"] { order: 3; }
 nav a[href="#/latest"] { order: 4; }
 nav a.on { color: var(--text); }
-nav svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+nav svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
 main { padding: 16px var(--gutter); }
 main.full { padding: 16px var(--gutter) 28px; gap: 22px; }
