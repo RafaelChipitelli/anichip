@@ -55,6 +55,8 @@ Now and then a version changes the part that Apple signs, and the app tells you 
 | Hear the English dub | Choose **English dub** on the page of the show |
 | Add a favorite | Tap the star on the page of the show |
 | See more options | Hold your finger on a show or an episode |
+| Open the page of a show in **Continue watching** | Drag it to the left |
+| Take a show out of your history | In **Continue watching**, drag it to the right. **Undo** brings it back |
 | Load the page again | Pull it down from the top |
 | Go back | Tap the arrow, or swipe from the left edge |
 

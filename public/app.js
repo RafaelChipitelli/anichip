@@ -1070,7 +1070,7 @@ async function renderHome() {
     if (slides.length) top.push(stage(slides, more));
     if (rest.length || !slides.length) {
       top.push(el("section", { className: "panel" }, el("div", { className: "head" }, heading("clock", "Continue watching", rest.length)),
-        rest.length ? el("div", { className: "cards" }, ...rest.map(showCard)) : el("p", { className: "status", textContent: "Nothing to continue. Search for a show to start." })));
+        rest.length ? el("div", { className: "cards going" }, ...rest.map(showCard)) : el("p", { className: "status", textContent: "Nothing to continue. Search for a show to start." })));
     }
     top.push(el("section", { id: "favorites", className: "panel", hidden: true }));
     // Importing is only useful before there is a list, so nothing else links to it.

@@ -57,6 +57,70 @@ document.addEventListener("click", (e) => {
   e.stopImmediatePropagation();
 }, true);
 
+// In Continue watching, a finger to the left opens the page of the show, and to the right takes it out of the history.
+const EDGE = 24; // from here to the edge, a finger to the right is how iOS goes back
+view.addEventListener("touchstart", (e) => {
+  const { target, touches: [{ clientX, clientY }, second] } = e;
+  const card = target.closest(".going article");
+  if (!card || second || clientX < EDGE) return;
+  const { id } = card.show;
+  const far = card.offsetWidth * 0.35; // less than this, and it goes back to its place
+  let by = 0;
+  let under = null; // what shows where the card was, since it can be seen through
+  let other = false; // the page is scrolling instead
+  const draw = (x, smooth) => {
+    by = x;
+    card.classList.toggle("back", Boolean(smooth));
+    under.classList.toggle("back", Boolean(smooth));
+    card.style.transform = x ? `translateX(${x}px)` : "";
+    under.style.width = `${Math.max(0, Math.abs(x) - 8)}px`;
+    under.style.left = `${card.offsetLeft + (x < 0 ? card.offsetWidth + x + 8 : 0)}px`;
+  };
+  const move = (m) => {
+    const [t, more] = m.touches;
+    const x = t.clientX - clientX;
+    const y = t.clientY - clientY;
+    if (!under) {
+      if (other || held || Math.hypot(x, y) < 10) return;
+      if (more || !m.cancelable || Math.abs(x) < 1.5 * Math.abs(y)) { other = true; return; }
+      letGo();
+      held = true; // lifting this finger is not a tap
+      under = el("div", { className: "under", ariaHidden: "true" });
+      under.style.top = `${card.offsetTop}px`;
+      under.style.height = `${card.offsetHeight}px`;
+      card.after(under);
+    }
+    m.preventDefault();
+    const name = x < 0 ? "info" : "trash";
+    if (under.dataset.does !== name) {
+      under.dataset.does = name;
+      under.replaceChildren(icon(name), el("span", { textContent: x < 0 ? "Info" : "Remove" }));
+    }
+    draw(x);
+    under.classList.toggle("far", Math.abs(x) >= far);
+  };
+  const end = async (u) => {
+    target.removeEventListener("touchmove", move);
+    target.removeEventListener("touchend", end);
+    target.removeEventListener("touchcancel", end);
+    if (!under || !card.isConnected) return;
+    const does = u.type === "touchend" && Math.abs(by) >= far && under.dataset.does;
+    if (does === "info") location.hash = `#/anime/${id}`;
+    if (does === "trash") {
+      draw(card.offsetWidth + 8, true);
+      await new Promise((done) => setTimeout(done, 200));
+      await forgetShow(id, shelf.shows[id]);
+      if (!card.isConnected) return;
+    }
+    draw(0, true); // also when it could not be removed
+    setTimeout(() => under.remove(), 200);
+  };
+  // On what was touched, as above.
+  target.addEventListener("touchmove", move, { passive: false });
+  target.addEventListener("touchend", end);
+  target.addEventListener("touchcancel", end);
+}, { passive: true });
+
 // A finger to the side on the banner brings the next one.
 let swipe = null;
 view.addEventListener("pointerdown", (e) => { swipe = e.target.closest(".stage") && { x: e.clientX, y: e.clientY }; });

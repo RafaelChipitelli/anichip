@@ -102,6 +102,14 @@ main.full { padding: 16px var(--gutter) 28px; gap: 22px; }
 .cards h3 { margin: -12px 0 -3px; padding: 12px 0 3px; } /* the name opens the show: more room for the finger */
 .cards h3 a { padding: 12px 0; }
 .cards .go { width: 44px; min-height: 44px; }
+/* A card moved to the side by the finger, and what letting go there does. */
+.going { position: relative; }
+.going article { touch-action: pan-y; }
+.going .under { position: absolute; display: flex; align-items: center; justify-content: center; gap: 8px; overflow: hidden; border-radius: 12px; background: #3a3a42; color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; transition: background .15s var(--ease); }
+.going .under.far { background: #0a6fe0; }
+.going .under[data-does="trash"] { background: #5a2426; }
+.going .under.far[data-does="trash"] { background: #d92d2a; }
+.going .back { transition: transform .2s var(--ease), left .2s var(--ease), width .2s var(--ease); }
 #menu button { min-height: 44px; font-size: 16px; }
 /* The score comes from the bottom, as wide as the phone. */
 #rate { width: 100%; max-width: none; margin: auto 0 0; padding: 20px 18px calc(var(--bottom) + 10px); border-width: 1px 0 0; border-radius: 26px 26px 0 0; }
