@@ -1088,10 +1088,34 @@ async function renderHome() {
   // Comes from AniList, so the rest of the page does not wait for it.
   const season = await api(`/api/browse?${browseQuery({ ...seasonAt(0), tags: [] }, 1)}`).catch(() => null);
   if (!season?.shows.length) return;
-  recent.hidden = false;
-  recent.replaceChildren(
-    el("div", { className: "head" }, heading("calendar", "This season"), el("a", { href: "#/season", className: "more", textContent: "See all" })),
-    posterRow(season.shows.filter((s) => !s.meta.movie)));
+  const series = season.shows.filter((s) => !s.meta.movie);
+  // First with the saved list of episodes, then with the newest one if it differs.
+  let drawn = null;
+  for (const query of ["days=7", "days=7&fresh"]) {
+    const episodes = await api(`/api/latest?${query}`).catch(() => []);
+    if (location.hash !== here) return;
+    const shows = newestFirst(series, episodes);
+    if (JSON.stringify(shows) === drawn || (drawn && !episodes.length)) return;
+    drawn = JSON.stringify(shows);
+    recent.hidden = false;
+    recent.replaceChildren(
+      el("div", { className: "head" }, heading("calendar", "This season"), el("a", { href: "#/season", className: "more", textContent: "See all" })),
+      posterRow(shows, ({ aired, ...s }) => {
+        const [href, title, cover, note] = seasonCard(s);
+        return poster(href, title, cover, aired ? `Episode ${aired.episode}, ${ago(aired.airedAt)}` : note);
+      }));
+  }
+}
+
+// The shows with an episode in the last week, the newest on top; then the ones between episodes or
+// finished; then the ones yet to premiere, the soonest first.
+function newestFirst(shows, episodes) {
+  const aired = new Map(episodes.map((s) => [s.malId, { episode: s.episode, airedAt: s.airedAt }]));
+  // By the date written under the cover; without a day it goes after the ones of that month.
+  const premieres = ({ meta: { start } }) => (start?.year ? start.year * 10000 + (start.month ?? 12) * 100 + (start.day ?? 32) : 99999999);
+  const group = (s) => (s.aired ? 0 : s.meta.out === 0 ? 2 : 1);
+  return shows.map((s) => ({ ...s, aired: aired.get(s.malId) })).sort((a, b) => group(a) - group(b)
+    || (a.aired ? b.aired.airedAt - a.aired.airedAt : a.meta.out === 0 ? premieres(a) - premieres(b) : 0));
 }
 
 // The pages of a show on the sites about anime, as their icons. Only MyAnimeList has the id we have;
