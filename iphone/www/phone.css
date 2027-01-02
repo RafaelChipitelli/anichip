@@ -168,7 +168,7 @@ main.full { padding: 16px var(--gutter) 28px; gap: 22px; }
 
 /* The subtitles: as in mpv, white with a dark outline, measured on the picture and not on the screen. */
 #player .picture { --h: min(100dvh, 56.25vw); position: absolute; top: 50%; left: 50%; width: calc(var(--h) * 16 / 9); height: var(--h); transform: translate(-50%, -50%); pointer-events: none; }
-#player .lines { position: absolute; inset: 0 4% var(--line, 5%); display: flex; flex-direction: column; justify-content: flex-end; color: #fff; font-size: max(17px, calc(var(--h) * .056)); font-weight: 600; line-height: 1.25; text-align: center; text-wrap: balance; white-space: pre-line; transition: transform .2s var(--ease); }
-#player .lines span { paint-order: stroke fill; -webkit-text-stroke: .17em #000; text-shadow: 0 .05em .2em #000a; }
+#player .lines { position: absolute; inset: 0 4% var(--line, 5%); display: flex; flex-direction: column; justify-content: flex-end; color: #fff; font-family: "Trebuchet MS", sans-serif; font-size: max(18px, calc(var(--h) * .06)); font-weight: 400; line-height: 1.22; text-align: center; text-wrap: balance; white-space: pre-line; transition: transform .2s var(--ease); }
+#player .lines span { paint-order: stroke fill; -webkit-text-stroke: .09em #000; text-shadow: 0 .03em .1em #0009; }
 #player .lines .top { order: -1; margin-bottom: auto; padding-top: 4%; }
 #player.awake .lines { transform: translateY(-44px); }
