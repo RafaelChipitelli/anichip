@@ -94,7 +94,7 @@ view.addEventListener("touchstart", (e) => {
     const name = x < 0 ? "info" : "trash";
     if (under.dataset.does !== name) {
       under.dataset.does = name;
-      under.replaceChildren(icon(name), el("span", { textContent: x < 0 ? "Info" : "Remove" }));
+      under.replaceChildren(icon(name));
     }
     draw(x);
     under.classList.toggle("far", Math.abs(x) >= far);

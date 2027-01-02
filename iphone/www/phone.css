@@ -105,7 +105,8 @@ main.full { padding: 16px var(--gutter) 28px; gap: 22px; }
 /* A card moved to the side by the finger, and what letting go there does. */
 .going { position: relative; }
 .going article { touch-action: pan-y; }
-.going .under { position: absolute; display: flex; align-items: center; justify-content: center; gap: 8px; overflow: hidden; border-radius: 12px; background: #3a3a42; color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; transition: background .15s var(--ease); }
+.going .under { position: absolute; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 12px; background: #3a3a42; color: #fff; transition: background .15s var(--ease); }
+.going .under .icon, .going .under svg { flex: none; width: 32px; height: 32px; }
 .going .under.far { background: #0a6fe0; }
 .going .under[data-does="trash"] { background: #5a2426; }
 .going .under.far[data-does="trash"] { background: #d92d2a; }
