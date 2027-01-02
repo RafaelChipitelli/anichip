@@ -207,7 +207,7 @@ enum Feed {
     last = Task { @MainActor in
       await before.value
       let changed = await keep(shows)
-      if changed { WidgetCenter.shared.reloadAllTimelines() }
+      WidgetCenter.shared.reloadAllTimelines() // also with the same shows: iOS may have failed to draw it, and then waits an hour
       said("\(Shared.shows.map(\.line)) in the \(Shared.place), \(shows.filter { Shared.picture($0, wide: true) != nil }.count) pictures, \(changed ? "changed" : "the same")")
       #if targetEnvironment(simulator)
       if UserDefaults.standard.string(forKey: "test") == "widget" { draw(shows) }
