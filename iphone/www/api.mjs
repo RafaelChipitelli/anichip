@@ -68,7 +68,8 @@ const ROUTES = {
   },
   play: () => ({}), // the PC gets the next episode ready; the player here is in phone.js
   // App.swift gets the new version of the pages. When it has to change itself, it is installed from the PC.
-  update: async (_, method) => {
+  update: async (q, method) => {
+    if ("forget" in q) return {}; // nothing is kept for later here
     const res = await fetch(method === "POST" ? "/update/install" : "/update");
     if (!res.ok) throw new Error(await res.text());
     const { current, version, cable } = await res.json();

@@ -48,7 +48,7 @@ Name: "{autodesktop}\anichip"; Filename: "{sys}\conhost.exe"; Parameters: "--hea
 
 [Run]
 Filename: "{sys}\conhost.exe"; Parameters: "--headless ""{app}\node.exe"" ""{app}\open.mjs"""; WorkingDir: "{app}"; Description: "Open anichip"; Flags: postinstall nowait skipifsilent
-; After an update asked for in the app (update.mjs). StopApp closed its window; one in a browser is still open.
+; After an update from the app (ready.mjs). StopApp closed its window; one in a browser is still open.
 Filename: "{sys}\conhost.exe"; Parameters: "--headless ""{app}\node.exe"" ""{app}\open.mjs""{code:NoWindow}"; WorkingDir: "{app}"; Flags: nowait; Check: IsUpdate
 
 [UninstallDelete]
@@ -206,6 +206,11 @@ begin
   Percent.Caption := IntToStr(100 * CurProgress div MaxProgress) + '%';
 end;
 
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:update|no}') = 'yes';
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 var
   Page: TNewNotebookPage;
@@ -251,6 +256,10 @@ begin
       Title.Caption := 'Copying the files';
       Info.Caption := 'If anichip was open, it closes now.';
     end;
+    if IsUpdate then begin
+      Title.Caption := 'Updating anichip';
+      Info.Caption := 'Version {#Version} is going in. The app opens by itself in a few seconds.';
+    end;
   end;
   Title.Parent := Page;
   Info.Parent := Page;
@@ -263,11 +272,6 @@ begin
       Steps[I].Font.Style := [fsBold];
     end;
   end;
-end;
-
-function IsUpdate: Boolean;
-begin
-  Result := ExpandConstant('{param:update|no}') = 'yes';
 end;
 
 // An update does not bring back an icon that was deleted.
@@ -284,7 +288,7 @@ var
 
 function NoWindow(Param: String): String;
 begin
-  if HadWindow then Result := '' else Result := ' --no-window';
+  if HadWindow or (ExpandConstant('{param:window|no}') = 'yes') then Result := '' else Result := ' --no-window';
 end;
 
 // The server stays on after the window closes, and files in use cannot be replaced.

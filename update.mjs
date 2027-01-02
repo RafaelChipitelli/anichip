@@ -1,30 +1,24 @@
 // Updates for installed copies. installer/publish.ps1 puts each version in the releases of the
 // repository, together with update.json, signed by a key that only exists on the computer that publishes.
-import { spawn } from "node:child_process";
-import { createHash, createPublicKey, verify } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
 import { stop } from "./mpv.mjs";
-import { DATA, ROOT, installed } from "./paths.mjs";
+import { installed } from "./paths.mjs";
+import { FOLDER, READY, SETUP, current, install, isWhole, readyVersion, signed, triedVersion } from "./ready.mjs";
 import { ask } from "./status.mjs";
 
 const FILES = "https://github.com/RafaelChipitelli/anichip/releases/latest/download";
-const KEY = createPublicKey({ key: Buffer.from("MCowBQYDK2VwAyEA6fRASEcz4Uy07losBx/xRxx1CPLgArhyk9dfRGx6x48=", "base64"), format: "der", type: "spki" });
-const FOLDER = join(DATA, "update");
-const current = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
 
 async function latest() {
   const res = await ask("github", `${FILES}/update.json`, { signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error(`Could not check for updates (${res.status}).`);
-  const { version, sha256, signature } = await res.json();
-  if (!verify(null, Buffer.from(`${version} ${sha256}`), KEY, Buffer.from(signature, "base64"))) {
-    throw new Error("The update is not signed by anichip.");
-  }
-  return { version, sha256, isNew: version.localeCompare(current, "en", { numeric: true }) > 0 };
+  const text = await res.text();
+  return { text, ...signed(JSON.parse(text)) };
 }
 
 let percent = null; // of the download, while there is one
+let getting = null; // the download itself, one for everybody who asks
+let wanted = true; // false once updating by itself was turned off
 
 // A checkout is updated with git, so it never hears about new versions.
 export async function check() {
@@ -35,37 +29,50 @@ export async function check() {
     console.error(err.message);
     return {};
   });
-  if (isNew === false) await rm(FOLDER, { recursive: true, force: true }).catch(() => {}); // the last installer
-  return { current, version: isNew ? version : null };
+  if (isNew === false) await forget(); // the last installer
+  return { current, version: isNew ? version : null, tried: Boolean(isNew) && triedVersion() === version };
 }
 
-// Starts the installer, which ends this server, replaces the files and starts the new one.
-export async function update() {
-  if (!installed || percent !== null) return;
+// Gets the installer of the newest version, if it is not here yet. True when there is one.
+async function download() {
+  const { text, version, sha256, isNew } = await latest();
+  if (!isNew) return false;
+  if (readyVersion() === version) return true;
   percent = 0;
-  try {
-    const { sha256, isNew } = await latest();
-    if (!isNew) return;
-    const res = await fetch(`${FILES}/anichip-setup.exe`);
-    if (!res.ok) throw new Error(`Could not download the update (${res.status}).`);
-    const size = Number(res.headers.get("content-length"));
-    const chunks = [];
-    let got = 0;
-    for await (const chunk of res.body) {
-      chunks.push(chunk);
-      got += chunk.length;
-      if (size) percent = Math.floor((got / size) * 100);
-    }
-    const file = Buffer.concat(chunks);
-    if (createHash("sha256").update(file).digest("hex") !== sha256) throw new Error("The update did not download correctly.");
-    mkdirSync(FOLDER, { recursive: true });
-    const setup = join(FOLDER, "anichip-setup.exe");
-    writeFileSync(setup, file);
-    await stop();
-    const child = spawn(setup, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/update=yes", `/DIR=${ROOT}`], { detached: true, stdio: "ignore" });
-    await new Promise((resolve, reject) => child.once("spawn", resolve).once("error", reject));
-    child.unref();
-  } finally {
-    percent = null;
+  await rm(READY, { force: true });
+  const res = await fetch(`${FILES}/anichip-setup.exe`);
+  if (!res.ok) throw new Error(`Could not download the update (${res.status}).`);
+  const size = Number(res.headers.get("content-length"));
+  const chunks = [];
+  let got = 0;
+  for await (const chunk of res.body) {
+    chunks.push(chunk);
+    got += chunk.length;
+    if (size) percent = Math.floor((got / size) * 100);
   }
+  const file = Buffer.concat(chunks);
+  if (!isWhole(file, sha256)) throw new Error("The update did not download correctly.");
+  mkdirSync(FOLDER, { recursive: true });
+  writeFileSync(SETUP, file);
+  writeFileSync(READY, text);
+  return true;
+}
+const get = () => (getting ??= download().finally(() => { percent = getting = null; }));
+
+// For the next time the app opens (open.mjs).
+export async function prepare() {
+  if (!installed) return;
+  wanted = true;
+  await get();
+  if (!wanted) await forget();
+}
+export async function forget() {
+  wanted = false;
+  await rm(FOLDER, { recursive: true, force: true }).catch(() => {});
+}
+// Now.
+export async function update() {
+  if (!installed || !(await get())) return;
+  await stop();
+  await install("/VERYSILENT");
 }

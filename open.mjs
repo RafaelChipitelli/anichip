@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { existsSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { DATA, ROOT } from "./paths.mjs";
+import { install, isReady } from "./ready.mjs";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const APP = `http://127.0.0.1:${PORT}/`;
@@ -20,11 +21,25 @@ const FOLDER = join(DATA, "browser");
 const PROFILE = [`--user-data-dir=${FOLDER}`, "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-features=Translate"];
 
 const isUp = () => fetch(APP, { signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false);
+// An episode is open. Asked with the session that the page gets.
+async function isBusy() {
+  try {
+    const signal = AbortSignal.timeout(3000);
+    const [cookie] = (await fetch(APP, { signal })).headers.getSetCookie();
+    return (await (await fetch(`${APP}api/update?busy`, { signal, headers: { cookie: cookie.split(";")[0] } })).json()).busy;
+  } catch {
+    return true;
+  }
+}
 const start = (command, args, options) => spawn(command, args, { detached: true, stdio: "ignore", ...options }).unref();
 
 const noWindow = process.argv.includes("--no-window");
 let appWindow = null;
 let up = await isUp();
+// A new version got while the app was open goes in now, in its own small window, and opens the app.
+if (!noWindow && !process.argv.includes("--browser") && isReady()) {
+  if (!(up && await isBusy()) && await install("/SILENT", "/NOCANCEL", "/window=yes").then(() => true, () => false)) process.exit();
+}
 if (!up) {
   const log = openSync(LOG, "w");
   start(process.execPath, [join(ROOT, "server.mjs")], { cwd: ROOT, windowsHide: true, stdio: ["ignore", log, log] });

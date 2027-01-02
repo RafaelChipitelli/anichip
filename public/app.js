@@ -1690,13 +1690,28 @@ function route(from) {
 // Installed copies: offers the new version, and loads the page again once it is running.
 const updateBox = document.getElementById("update");
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// On: the new version goes in by itself, on the PC the next time the app opens (open.mjs).
+const autoBox = document.getElementById("auto");
+autoBox.value = localStorage.getItem("auto") === "off" ? "off" : "on";
+autoBox.addEventListener("change", () => {
+  localStorage.setItem("auto", autoBox.value);
+  updateBox.hidden = true;
+  const before = autoBox.value === "off" ? api("/api/update?forget", { method: "POST" }) : Promise.resolve();
+  before.then(offerUpdate).catch(() => {});
+});
+let updateAlone = () => api("/api/update?get", { method: "POST" }); // phone.js has its own
 async function offerUpdate() {
-  const { current, version } = await api("/api/update");
-  if (!version) return;
+  const { current, version, tried } = await api("/api/update");
+  const last = localStorage.getItem("version");
+  if (current !== last) localStorage.setItem("version", current);
+  if (last && current.localeCompare(last, "en", { numeric: true }) > 0) notify(`Updated to ${current}`);
+  if (!version || !updateBox.hidden) return;
+  // One that failed is offered with the button.
+  if (autoBox.value === "on" && !tried && await updateAlone().then(() => true, () => false)) return;
   const [text, start] = updateBox.children;
   updateBox.title = `Version ${version}`;
   updateBox.hidden = false;
-  start.addEventListener("click", async () => {
+  start.onclick = async () => {
     start.hidden = true;
     text.textContent = "Downloading update";
     const timer = setInterval(async () => {
@@ -1721,9 +1736,11 @@ async function offerUpdate() {
       text.textContent = "New update available";
       start.hidden = false;
     }
-  });
+  };
 }
-offerUpdate().catch(() => {}); // offline, or no answer: asks again the next time it opens
+// Once phone.js is here. Offline, or no answer: asks again the next time it opens.
+document.addEventListener("DOMContentLoaded", () => offerUpdate().catch(() => {}));
+if (window.chrome?.webview) setInterval(() => offerUpdate().catch(() => {}), 3 * 60 * 60 * 1000); // a window may stay open for days
 
 // Over the art of a show the menu has no background until the page moves.
 const atTop = () => document.body.classList.toggle("top", scrollY < 30);

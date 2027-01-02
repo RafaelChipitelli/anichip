@@ -172,3 +172,4 @@ main.full { padding: 16px var(--gutter) 28px; gap: 22px; }
 #player .lines span { paint-order: stroke fill; -webkit-text-stroke: .09em #000; text-shadow: 0 .03em .1em #0009; }
 #player .lines .top { order: -1; margin-bottom: auto; padding-top: 4%; }
 #player.awake .lines { transform: translateY(-44px); }
+#settings select { width: 150px; }

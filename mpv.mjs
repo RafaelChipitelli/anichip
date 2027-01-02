@@ -170,6 +170,7 @@ async function missingTimes(id, ep, times) {
   const found = results.map((r) => [r.skipType, [r.interval.startTime, r.interval.endTime, r.episodeLength]]);
   return { ...Object.fromEntries(found), ...Object.fromEntries(Object.entries(times).filter(([, t]) => t)) };
 }
+export const isOpen = () => Boolean(current);
 export const isPlaying = (id) => current?.id === id;
 const startOf = (id, ep) => {
   const saved = progress[id]?.eps[ep];

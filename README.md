@@ -26,7 +26,7 @@ Free and open source. No account, no ads in the app, nothing else to install.
 
 <div align="center"><img src="images/installer.png" width="520" alt="The installer, with the folder, the steps and the Install button"></div>
 
-It works on Windows 10 and 11 (64-bit) and updates itself when you click **Update now**.
+It works on Windows 10 and 11 (64-bit) and updates itself: a new version goes in the next time you open the app. To choose when, turn **Automatic updates** off in the gear.
 
 ## What you get
 

@@ -516,6 +516,29 @@ api("/api/progress").then(() => tell("started", true));
 
 // The app stays open for days, so it asks for a new version now and then.
 let askedUpdate = Date.now();
+// It takes a few seconds and the pages load again, so not over an episode, a menu or something being typed.
+const inUse = () => Boolean(closePlayer || document.querySelector(":popover-open, input:focus, select:focus"));
+updateAlone = async () => {
+  if (inUse()) return void (askedUpdate = 0); // the next time the app is back on screen
+  const [text, start] = updateBox.children;
+  const was = text.textContent;
+  text.textContent = "Updating";
+  start.hidden = true;
+  updateBox.hidden = false;
+  try {
+    await api("/api/update", { method: "POST" });
+    if (!inUse()) return location.reload();
+    tell("started", true); // these pages go on, and App.swift opens the new ones the next time
+    askedUpdate = Infinity;
+  } catch (err) {
+    tell("log", `update: ${err.message}`);
+    throw err;
+  } finally {
+    text.textContent = was;
+    start.hidden = false;
+    updateBox.hidden = true;
+  }
+};
 document.addEventListener("visibilitychange", () => {
   if (document.hidden || !updateBox.hidden || Date.now() - askedUpdate < 3 * 60 * 60 * 1000) return;
   askedUpdate = Date.now();
@@ -529,11 +552,10 @@ if (testVideo) {
   window.addEventListener("error", (e) => tell("log", `error: ${e.message}`));
   window.addEventListener("unhandledrejection", (e) => tell("log", `rejected: ${e.reason?.stack ?? e.reason}`));
 }
-if (testVideo === "update") { // the other test: it takes every update offered
+if (testVideo === "update") { // the other test: every update goes in by itself
   setTimeout(async () => {
     const { current, version } = await api("/api/update");
     tell("log", `runs ${current}, offered ${version ?? "nothing"}`);
-    if (version) updateBox.querySelector("button").click();
   }, 3000);
   setInterval(() => { if (!toast.hidden) tell("log", `says: ${toast.textContent}`); }, 1000);
 } else if (testVideo === "alerts") { // and the one of the notifications

@@ -12,13 +12,13 @@ import { networkInterfaces } from "node:os";
 import { extname, join } from "node:path";
 import { allTags, backdrops, browse, canImport, extras, favorite, favorites, forget, importOptions, importShows, latest, library, links, mark, recommended, restore, savedShow, searchShows, show, warm, unmark } from "./library.mjs";
 import { malState, signIn, signOut, tellMal } from "./mal.mjs";
-import { getReady, isPlaying, play, progress } from "./mpv.mjs";
+import { getReady, isOpen, isPlaying, play, progress } from "./mpv.mjs";
 import { note, notes } from "./notes.mjs";
 import { DATA, ROOT } from "./paths.mjs";
 import { explain, status, test } from "./status.mjs";
 import { startSync, stopSync, sync, syncChanges, syncFirst, syncState, synced } from "./sync.mjs";
 import { pick } from "./subtitles.mjs";
-import { check, update } from "./update.mjs";
+import { check, forget as dropUpdate, prepare, update } from "./update.mjs";
 import { UA, dubbedShows, fetchText } from "./provider.mjs";
 import { episodes, source, subtitleText } from "./videos.mjs";
 
@@ -271,6 +271,10 @@ async function handle(req, res) {
     return json(res, { gone: await importShows(JSON.parse(body)) });
   }
   if (path === "/api/update" && isThisComputer(req)) {
+    const how = url.searchParams;
+    if (how.has("busy")) return json(res, { busy: isOpen() }); // open.mjs asks before it installs one
+    if (req.method === "POST" && how.has("get")) return json(res, (await prepare()) ?? {});
+    if (req.method === "POST" && how.has("forget")) return json(res, (await dropUpdate()) ?? {});
     if (req.method === "POST") await update();
     return json(res, await check());
   }

@@ -40,7 +40,7 @@ Connect the cable, open Sideloadly and press **Start** again. Do not delete the 
 
 ### A new version
 
-Tap **Update now** at the top of the app, and it loads again with the new version. No cable needed. The 7 days go on counting.
+The app updates itself a few seconds after you open it. With **Automatic updates** off in the gear, tap **Update now** at the top instead. No cable needed. The 7 days go on counting.
 
 Now and then a version changes the part that Apple signs, and the app tells you to install it from the PC: download [anichip.ipa](https://github.com/RafaelChipitelli/anichip/releases/latest/download/anichip.ipa) again and do steps 4 to 7. **From 0.12 or older to 0.13, do it this way too.**
 
