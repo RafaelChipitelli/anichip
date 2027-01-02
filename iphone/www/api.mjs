@@ -65,6 +65,7 @@ const ROUTES = {
   note: (q) => {
     note({ ...q, malId: Number(q.malId) || null });
     planSoon(2000); // no notification for one paused or dropped
+    fillSoon(2000); // nor a turn in the widget
   },
   play: () => ({}), // the PC gets the next episode ready; the player here is in phone.js
   // App.swift gets the new version of the pages. When it has to change itself, it is installed from the PC.

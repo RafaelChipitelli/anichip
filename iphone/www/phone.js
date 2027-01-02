@@ -558,6 +558,7 @@ if (testVideo === "update") { // the other test: every update goes in by itself
     tell("log", `runs ${current}, offered ${version ?? "nothing"}`);
   }, 3000);
   setInterval(() => { if (!toast.hidden) tell("log", `says: ${toast.textContent}`); }, 1000);
+} else if (testVideo === "widget") { // widget.js does it
 } else if (testVideo === "alerts") { // and the one of the notifications
   setTimeout(() => {
     const now = Date.now() / 1000;

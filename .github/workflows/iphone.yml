@@ -1,7 +1,7 @@
 name: iPhone app
 on:
   push:
-    branches: [main, iphone-test]
+    branches: [main, iphone-test, widget]
 permissions:
   contents: read
 jobs:
@@ -97,6 +97,21 @@ jobs:
           xcrun simctl io "$id" screenshot shots/mal.png
           cat "$data/Documents/log.txt"
           grep -q 'api/mal: Error: This sign-in was not started here' "$data/Documents/log.txt"
+      - name: The widget
+        run: |
+          id=$(xcrun simctl list devices booted -j | jq -r '[.devices[][]][0].udid')
+          app=io.github.rafaelchipitelli.anichip
+          data="$(xcrun simctl get_app_container "$id" $app data)"
+          xcrun simctl terminate "$id" $app || true
+          rm -f "$data/Documents/log.txt"
+          cp iphone/test-shows.json "$data/Library/Application Support/anichip/progress.json"
+          xcrun simctl launch "$id" $app -test widget -back anichip://show/dan-da-dan-86
+          for _ in $(seq 60); do grep -q '^widget' "$data/Documents/log.txt" 2> /dev/null && break; sleep 1; done
+          sleep 4; xcrun simctl io "$id" screenshot shots/widget-tap.png
+          cat "$data/Documents/log.txt"; cp "$data"/Documents/widget-*.png shots/
+          # The one that is up to date has nothing to play, so it takes no turn.
+          grep -qF 'widget: ["Episode 6 · 14m left", "Episode 4", "Episode 3 · 8m left"] in the group, 3 pictures, changed' "$data/Documents/log.txt"
+          xcrun simctl spawn "$id" pluginkit -m -p com.apple.widgetkit-extension | grep anichip || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots, retention-days: 1 }

@@ -3,9 +3,12 @@
 import AVFoundation
 import BackgroundTasks
 import CryptoKit
+import ImageIO
+import SwiftUI
 import UIKit
 import UserNotifications
 import WebKit
+import WidgetKit
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -20,12 +23,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     if app.applicationState != .background { show() }
     return true
   }
-  // MyAnimeList opens anichip://mal at the end of the sign-in.
+  // MyAnimeList opens anichip://mal at the end of the sign-in, and the widget anichip://show/<id> and anichip://play/<id>.
   func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool {
-    guard url.scheme == "anichip", url.host == "mal" else { return false }
+    guard url.scheme == "anichip", ["mal", "show", "play"].contains(url.host) else { return false }
     show()
-    (window?.rootViewController as? PageController)?.signedIn(url)
+    go(to: url)
     return true
+  }
+  private func go(to url: URL) {
+    let page = window?.rootViewController as? PageController
+    if url.host == "mal" { page?.signedIn(url) } else { page?.open(show: url.lastPathComponent, playing: url.host == "play") }
   }
   func applicationWillEnterForeground(_ app: UIApplication) { show() }
   private func show() {
@@ -34,7 +41,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     window?.rootViewController = PageController()
     window?.makeKeyAndVisible()
     #if targetEnvironment(simulator) // iOS asks before it opens an address in an app, and nobody is there to answer
-    if let back = UserDefaults.standard.string(forKey: "back").flatMap({ URL(string: $0) }) { (window?.rootViewController as? PageController)?.signedIn(back) }
+    if let back = UserDefaults.standard.string(forKey: "back").flatMap({ URL(string: $0) }) { go(to: back) }
     #endif
   }
 
@@ -54,7 +61,7 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
   private var page: WKWebView!
   private var playing = false
   private var ready = false // the page answers
-  private var wanted: String? // the show to open once it does
+  private var wanted: (id: String, playing: Bool)? // the show to open once it does
   private var signIn: URL? // and the sign-in to end
   private let finger = UIImpactFeedbackGenerator(style: .medium)
 
@@ -64,7 +71,7 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
     config.mediaTypesRequiringUserActionForPlayback = []
     config.preferences.javaScriptCanOpenWindowsAutomatically = true // the links to other sites are looked up first
     config.setURLSchemeHandler(Files(), forURLScheme: "anichip")
-    for name in ["save", "player", "awake", "tap", "started", "alerts", "check", "mal", "log"] { config.userContentController.add(self, name: name) }
+    for name in ["save", "player", "awake", "tap", "started", "alerts", "check", "mal", "widget", "log"] { config.userContentController.add(self, name: name) }
     page = WKWebView(frame: .zero, configuration: config)
     page.isOpaque = false
     page.backgroundColor = UIColor(red: 0.043, green: 0.043, blue: 0.047, alpha: 1)
@@ -110,7 +117,7 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
     case "started":
       Web.started()
       ready = true
-      if let id = wanted { open(show: id) }
+      if let show = wanted { open(show: show.id, playing: show.playing) }
       if let url = signIn { signedIn(url) }
     case "alerts": Alerts.update()
     case "check": // only in the build test
@@ -120,6 +127,12 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
         note(await Alerts.state())
       }
     case "mal": break // nothing is sent by it: it tells the page that signedIn is called
+    case "widget":
+      guard let text = message.body as? String else { return }
+      Feed.take(text) { [weak self] said in
+        guard UserDefaults.standard.string(forKey: "test") != nil else { return }
+        self?.note("widget: \(said)")
+      }
     case "tap": finger.impactOccurred() // felt by the finger that pulls the page down
     case "save":
       guard let file = message.body as? [String: String], let name = file["name"], let text = file["text"] else { return }
@@ -130,11 +143,11 @@ class PageController: UIViewController, WKScriptMessageHandler, WKNavigationDele
     }
   }
 
-  func open(show id: String) {
-    guard ready else { return wanted = id }
+  func open(show id: String, playing: Bool = false) {
+    guard ready else { return wanted = (id, playing) }
     wanted = nil
     guard let name = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-"))) else { return }
-    page.evaluateJavaScript("closePlayer?.(); location.hash = '#/anime/\(name)'; 0")
+    page.evaluateJavaScript(playing ? "playShow(decodeURIComponent('\(name)')); 0" : "closePlayer?.(); location.hash = '#/anime/\(name)'; 0")
   }
 
   func signedIn(_ url: URL) {
@@ -182,6 +195,59 @@ enum Saved {
     }
     return (try? JSONSerialization.data(withJSONObject: files)) ?? Data("{}".utf8)
   }
+}
+
+// What the widget shows (Widget.swift). The page says which shows (widget.js), and their pictures are got here,
+// no bigger than the widget needs: iOS gives it little memory.
+enum Feed {
+  private static var last = Task<Void, Never> {}
+  @MainActor static func take(_ text: String, said: @escaping (String) -> Void) {
+    guard let shows = try? JSONDecoder().decode([Show].self, from: Data(text.utf8)) else { return said("not understood") }
+    let before = last
+    last = Task { @MainActor in
+      await before.value
+      let changed = await keep(shows)
+      if changed { WidgetCenter.shared.reloadAllTimelines() }
+      said("\(Shared.shows.map(\.line)) in the \(Shared.place), \(shows.filter { Shared.picture($0, wide: true) != nil }.count) pictures, \(changed ? "changed" : "the same")")
+      #if targetEnvironment(simulator)
+      if UserDefaults.standard.string(forKey: "test") == "widget" { draw(shows) }
+      #endif
+    }
+  }
+  private static func keep(_ shows: [Show]) async -> Bool {
+    let old = Shared.shows
+    var changed = old != shows
+    for (address, size) in shows.flatMap({ [($0.art, 1100), ($0.cover, 600)] }) where Shared.read(Shared.name(address)) == nil {
+      guard let url = URL(string: address), url.scheme == "https", let (data, _) = try? await URLSession.shared.data(from: url), let small = shrink(data, to: size) else { continue }
+      if Shared.write(Shared.name(address), small) { changed = true }
+    }
+    guard changed, let data = try? JSONEncoder().encode(shows) else { return false }
+    Shared.write("shows.json", data)
+    if old.first != shows.first { Shared.write("since", Data("\(Date().timeIntervalSince1970)".utf8)) }
+    let used = Set(shows.flatMap { [$0.art, $0.cover] })
+    for address in Set(old.flatMap { [$0.art, $0.cover] }).subtracting(used) { Shared.remove(Shared.name(address)) }
+    return true
+  }
+  private static func shrink(_ data: Data, to size: Int) -> Data? {
+    let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: size] as CFDictionary
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
+    return UIImage(cgImage: image).jpegData(compressionQuality: 0.8)
+  }
+  #if targetEnvironment(simulator)
+  // Nobody is there to put the widget on the screen, so the build test takes its picture from here.
+  @MainActor private static func draw(_ shows: [Show]) {
+    for (i, show) in shows.enumerated() {
+      for wide in [false, true] {
+        let size = CGSize(width: wide ? 338 : 158, height: 158)
+        let view = ZStack { ShowPicture(show: show, wide: wide); ShowText(show: show, wide: wide, index: i, count: shows.count) }.frame(width: size.width, height: size.height).clipShape(RoundedRectangle(cornerRadius: 23))
+        let drawing = ImageRenderer(content: view)
+        drawing.scale = 3
+        let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("widget-\(i)-\(wide ? "medium" : "small").png")
+        try? drawing.uiImage?.pngData()?.write(to: file)
+      }
+    }
+  }
+  #endif
 }
 
 // The notifications of new episodes. The page says which ones to wait for, and when each should be on the site
