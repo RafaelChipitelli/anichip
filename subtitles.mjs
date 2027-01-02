@@ -47,6 +47,17 @@ export function toVtt(text) {
   return `WEBVTT\n\n${cues.join("\n\n")}\n`;
 }
 
+// The files break a sentence in two short lines. It goes in one, and the player breaks it when it does not fit.
+// What two people say, and lists like the lines of a sign, stay as they are.
+export function joinLines(vtt) {
+  const bare = (line) => line.replace(/<[^>]*>|\{[^}]*\}/g, "").trim();
+  const goesOn = (before, after) => !/^[-–—]/.test(before) && !/^[-–—]/.test(after) && (/[.,!?…:;"'”’)\]–—-]$/.test(before)
+    || /^(["'“‘(…]|\.\.|\p{Ll}|I\b)/u.test(after)
+    || /(^|\s)\p{Ll}\S*$/u.test(before) || (before.match(/(^|\s)\p{Ll}/gu) ?? []).length > 1); // a name starts the next line
+  return vtt.replace(/\r/g, "").replace(/(-->[^\n]*\n)([^\n]+(?:\n[^\n]+)+)/g, (_, time, text) => time + text.split("\n")
+    .reduce((all, line) => `${all}${goesOn(bare(all.slice(all.lastIndexOf("\n") + 1)), bare(line)) ? " " : "\n"}${line}`));
+}
+
 // The wanted language, else its other version, else English, else whatever there is.
 export function pick(subtitles, wanted = "English") {
   const base = (lang) => lang.split(" (")[0];

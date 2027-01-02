@@ -6,7 +6,7 @@ import * as spare from "./miruro.mjs";
 import { progress } from "./mpv.mjs";
 import * as site from "./provider.mjs";
 import { isDown } from "./status.mjs";
-import { toVtt } from "./subtitles.mjs";
+import { joinLines, toVtt } from "./subtitles.mjs";
 
 const PATIENCE = 8000; // the site gets this long before the backup is asked
 const DAY = 24 * 60 * 60 * 1000;
@@ -153,4 +153,4 @@ export async function source(epId, dub = false) {
 }
 
 // The text of one of the subtitles of source().
-export const subtitleText = async (src, { referer, backup }, retry) => toVtt(await site.fetchText(src, referer, retry, backup));
+export const subtitleText = async (src, { referer, backup }, retry) => joinLines(toVtt(await site.fetchText(src, referer, retry, backup)));
