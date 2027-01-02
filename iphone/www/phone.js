@@ -59,6 +59,7 @@ document.addEventListener("click", (e) => {
 
 // In Continue watching, a finger to the left opens the page of the show, and to the right takes it out of the history.
 const EDGE = 24; // from here to the edge, a finger to the right is how iOS goes back
+const ASIDE = 18; // a thumb that scrolls goes in a curve, so a card moves only after this far, and almost straight
 view.addEventListener("touchstart", (e) => {
   const { target, touches: [{ clientX, clientY }, second] } = e;
   const card = target.closest(".going article");
@@ -66,45 +67,60 @@ view.addEventListener("touchstart", (e) => {
   const { id } = card.show;
   const far = card.offsetWidth * 0.35; // less than this, and it goes back to its place
   let by = 0;
-  let under = null; // what shows where the card was, since it can be seen through
+  let under = null; // the drawer that shows where the card was
+  let ours = false; // iOS scrolls by itself unless it is told early that this finger is not for that
   let other = false; // the page is scrolling instead
+  const top = scrollY;
   const draw = (x, smooth) => {
     by = x;
     card.classList.toggle("back", Boolean(smooth));
     under.classList.toggle("back", Boolean(smooth));
     card.style.transform = x ? `translateX(${x}px)` : "";
-    under.style.width = `${Math.max(0, Math.abs(x) - 8)}px`;
-    under.style.left = `${card.offsetLeft + (x < 0 ? card.offsetWidth + x + 8 : 0)}px`;
+    under.style.padding = x < 0 ? `0 0 0 ${card.offsetWidth + x}px` : `0 ${Math.max(0, card.offsetWidth - x)}px 0 0`; // the icon stays in the middle of what shows
   };
   const move = (m) => {
     const [t, more] = m.touches;
-    const x = t.clientX - clientX;
-    const y = t.clientY - clientY;
+    const gone = t.clientX - clientX;
+    const y = Math.abs(t.clientY - clientY);
     if (!under) {
-      if (other || held || Math.hypot(x, y) < 10) return;
-      if (more || !m.cancelable || Math.abs(x) < 1.5 * Math.abs(y)) { other = true; return; }
+      if (!ours) {
+        if (other || held || Math.hypot(gone, y) < 8) return;
+        other = more || !m.cancelable || Math.abs(gone) < 2.5 * y;
+        if (other) return;
+        ours = true;
+      }
+      m.preventDefault();
+      other ||= y > 6 && Math.abs(gone) < 2.5 * y;
+      if (other) { // it went up or down after all, and only this can scroll now
+        letGo();
+        held = true;
+        scrollTo(0, top + clientY - t.clientY);
+        return;
+      }
+      if (Math.abs(gone) < ASIDE) return;
       letGo();
       held = true; // lifting this finger is not a tap
       under = el("div", { className: "under", ariaHidden: "true" });
-      under.style.top = `${card.offsetTop}px`;
-      under.style.height = `${card.offsetHeight}px`;
-      card.after(under);
+      for (const side of ["Left", "Top", "Width", "Height"]) under.style[side.toLowerCase()] = `${card[`offset${side}`]}px`;
+      card.before(under);
+      card.classList.add("dragged");
     }
     m.preventDefault();
+    const x = gone - Math.sign(gone) * Math.min(ASIDE, Math.abs(gone)); // from its place, without a jump
     const name = x < 0 ? "info" : "trash";
     if (under.dataset.does !== name) {
       under.dataset.does = name;
       under.replaceChildren(icon(name));
     }
     draw(x);
-    under.classList.toggle("far", Math.abs(x) >= far);
+    under.classList.toggle("far", Math.abs(x) >= far && Math.abs(x) > y);
   };
   const end = async (u) => {
     target.removeEventListener("touchmove", move);
     target.removeEventListener("touchend", end);
     target.removeEventListener("touchcancel", end);
     if (!under || !card.isConnected) return;
-    const does = u.type === "touchend" && Math.abs(by) >= far && under.dataset.does;
+    const does = u.type === "touchend" && under.classList.contains("far") && under.dataset.does;
     if (does === "info") location.hash = `#/anime/${id}`;
     if (does === "trash") {
       draw(card.offsetWidth + 8, true);
@@ -113,7 +129,7 @@ view.addEventListener("touchstart", (e) => {
       if (!card.isConnected) return;
     }
     draw(0, true); // also when it could not be removed
-    setTimeout(() => under.remove(), 200);
+    setTimeout(() => { under.remove(); card.classList.remove("dragged", "back"); }, 200);
   };
   // On what was touched, as above.
   target.addEventListener("touchmove", move, { passive: false });
